@@ -1,3 +1,8 @@
+## MCP Streamable HTTP 升级
+
+- 2026-07-28 使用无状态 POST 和 JSON 响应，保留旧版握手与单端点调用。未增加 SDK、SSE 长连接或本机鉴权。发现和工具列表允许客户端私有缓存 60 秒。
+- 请求体限制 1 MiB，同时最多处理 4 个写入。重启立即断开连接，已提交的后端写入仍可能完成，重试前请核实。Inspector 使用模拟工具验证，未写入真实笔记。
+
 ## JavaFX Keep it 卡死修复记录
 
 - 根因定位在 FX 线程的 optimistic note resolve 阶段：`noteItems.set()` 触发 `NoteListCell.updateItem()`，进而走 `NoteCardView.update()` 的 `TextArea.setText()` 和同步 layout 刷新，长期驻留后容易进入布局反馈循环。

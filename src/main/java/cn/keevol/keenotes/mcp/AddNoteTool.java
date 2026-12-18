@@ -65,7 +65,8 @@ public class AddNoteTool {
                 );
             }
         } catch (Exception e) {
-            String message = String.format("✗ Error saving note: %s", e.getMessage());
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            String message = "✗ Could not confirm note save. Check KeeNotes before retrying.";
             return new McpToolResult(
                 List.of(McpToolResult.ContentItem.text(message)),
                 true

@@ -17,7 +17,7 @@ KeeNotes 桌面版内置了 MCP (Model Context Protocol) Server 功能，允许 
 
 在 KeeNotes 桌面应用中：
 
-1. 打开 **Settings** → **Data Import** 页面
+1. 打开 **Settings** → **AI** → **MCP** 页面
 2. 找到 **MCP Server (Model Context Protocol)** 部分
 3. 默认端口为 `1999`，可根据需要修改
 4. 修改端口后会自动重启 MCP Server
@@ -104,19 +104,29 @@ Kiro：已保存到 KeeNotes。
 
 ### 协议
 
-- **传输协议**: Streamable HTTP (JSON-RPC 2.0 over HTTP)
-- **端点**: `http://localhost:{port}/mcp`
-- **默认端口**: 1999
+桌面端采用 [MCP 2026-07-28 Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)。默认端点为 `http://localhost:1999/mcp`。每次 POST 发送一个 JSON-RPC 2.0 对象，服务端返回 JSON，无需会话或 SSE 长连接。GET 返回 405。
+
+可用以下只读请求检查服务发现。修改过端口时请替换 1999。
+
+```bash
+curl http://localhost:1999/mcp \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -H 'MCP-Protocol-Version: 2026-07-28' \
+  -H 'Mcp-Method: server/discover' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+```
 
 ### 支持的 MCP 方法
 
-- `initialize`: 初始化连接，返回服务器能力
-- `tools/list`: 列出所有可用工具
-- `tools/call`: 调用指定工具
+- 新版可以直接调用 `tools/list` 或 `tools/call`，也可以先调用 `server/discover`。版本和方法请求头必须与正文一致。调用工具时还要发送与 `params.name` 一致的 `Mcp-Name: add_note`。
+- 旧版保留 `initialize`、`notifications/initialized`、`ping` 及工具调用，兼容 2025-11-25、2025-06-18、2025-03-26 和原有 2024-11-05 单端点 POST 客户端。没有单独的旧式 SSE 端点。
+- 单次请求体上限为 1 MiB。最多同时处理 4 个写入请求。若连接中断或超时，请先核实笔记是否已保存，避免重复写入。
 
 ### 安全性
 
 - 仅监听 `localhost`，不对外网开放
+- 若请求带有 `Origin`，只接受当前端口的本地 HTTP 来源（localhost、127.0.0.1 或 [::1]）。本地进程无需认证即可调用，请只在可信设备上启用。
 - 复用 KeeNotes 的 E2EE 加密配置
 - 需要 KeeNotes 已配置 endpoint、token 和加密密码
 

@@ -1,235 +1,145 @@
 package cn.keevol.keenotes.mcp;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.ObjectReader;
+import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
+import java.util.Base64;
+import java.util.List;
 
-/**
- * Lightweight MCP Server implementation over HTTP.
- * Implements MCP JSON-RPC protocol directly without SDK transport abstractions.
- * 
- * Supports MCP protocol methods:
- * - initialize
- * - tools/list
- * - tools/call
- */
-public class StreamableHttpMcpServerTransport implements HttpHandler {
-    
-    private final AddNoteTool addNoteTool;
-    private final ObjectMapper objectMapper;
-    private final String serverName;
-    private final String serverVersion;
-    
-    public StreamableHttpMcpServerTransport(
-            AddNoteTool addNoteTool,
-            ObjectMapper objectMapper,
-            String serverName,
-            String serverVersion) {
-        this.addNoteTool = addNoteTool;
-        this.objectMapper = objectMapper;
-        this.serverName = serverName;
-        this.serverVersion = serverVersion;
+import static cn.keevol.keenotes.mcp.McpProtocolHandler.*;
+import static cn.keevol.keenotes.mcp.McpProtocolVersion.*;
+
+public final class StreamableHttpMcpServerTransport implements HttpHandler {
+    static final int MAX_BYTES = 1024 * 1024;
+    private final McpProtocolHandler protocol;
+    private final ObjectMapper mapper;
+    private final ObjectReader reader;
+
+    public StreamableHttpMcpServerTransport(AddNoteTool tool, ObjectMapper mapper, String name, String version) {
+        this.protocol = new McpProtocolHandler(tool, name, version);
+        this.mapper = mapper;
+        this.reader = mapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     }
-    
+
     @Override
     public void handle(HttpExchange exchange) throws IOException {
-        // Only handle POST requests
-        if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
-            sendError(exchange, 405, "Method Not Allowed");
-            return;
-        }
-        
-        try {
-            // Read request body
-            InputStream is = exchange.getRequestBody();
-            byte[] requestBody = is.readAllBytes();
-            String requestJson = new String(requestBody, StandardCharsets.UTF_8);
-            
-            System.out.println("MCP Request: " + requestJson);
-            
-            // Parse JSON-RPC request
-            JsonNode requestNode = objectMapper.readTree(requestJson);
-            String method = requestNode.path("method").asText();
-            JsonNode id = requestNode.path("id");
-            JsonNode params = requestNode.path("params");
-            
-            // Route to appropriate handler
-            ObjectNode response = objectMapper.createObjectNode();
-            response.put("jsonrpc", "2.0");
-            response.set("id", id);
-            
-            switch (method) {
-                case "initialize":
-                    response.set("result", handleInitialize(params));
-                    break;
-                    
-                case "tools/list":
-                    response.set("result", handleToolsList());
-                    break;
-                    
-                case "tools/call":
-                    response.set("result", handleToolsCall(params));
-                    break;
-                    
-                default:
-                    ObjectNode error = objectMapper.createObjectNode();
-                    error.put("code", -32601);
-                    error.put("message", "Method not found: " + method);
-                    response.set("error", error);
+        try (exchange) {
+            Reply reply = handleHttp(exchange);
+            if (reply.body() == null) {
+                exchange.sendResponseHeaders(reply.status(), -1);
+                return;
             }
-            
-            String responseJson = objectMapper.writeValueAsString(response);
-            System.out.println("MCP Response: " + responseJson);
-            
-            sendJsonResponse(exchange, 200, responseJson);
-            
-        } catch (Exception e) {
-            e.printStackTrace();
-            sendError(exchange, 500, "Internal Server Error: " + e.getMessage());
-        } finally {
-            exchange.close();
+            byte[] data = mapper.writeValueAsBytes(reply.body());
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(reply.status(), data.length);
+            exchange.getResponseBody().write(data);
         }
     }
-    
-    /**
-     * Handle initialize request
-     */
-    private ObjectNode handleInitialize(JsonNode params) {
-        ObjectNode result = objectMapper.createObjectNode();
-        
-        // Protocol version
-        result.put("protocolVersion", "2024-11-05");
-        
-        // Server info
-        ObjectNode serverInfo = objectMapper.createObjectNode();
-        serverInfo.put("name", serverName);
-        serverInfo.put("version", serverVersion);
-        result.set("serverInfo", serverInfo);
-        
-        // Capabilities
-        ObjectNode capabilities = objectMapper.createObjectNode();
-        ObjectNode tools = objectMapper.createObjectNode();
-        tools.put("listChanged", false);
-        capabilities.set("tools", tools);
-        result.set("capabilities", capabilities);
-        
-        return result;
-    }
-    
-    /**
-     * Handle tools/list request
-     */
-    private ObjectNode handleToolsList() {
-        ObjectNode result = objectMapper.createObjectNode();
-        
-        ArrayNode tools = objectMapper.createArrayNode();
-        
-        // Add note tool
-        ObjectNode tool = objectMapper.createObjectNode();
-        tool.put("name", "add_note");
-        tool.put("description", "Add a new note to KeeNotes. The note content will be saved to the configured KeeNotes backend.");
-        
-        // Input schema
-        ObjectNode inputSchema = objectMapper.createObjectNode();
-        inputSchema.put("type", "object");
-        
-        ObjectNode properties = objectMapper.createObjectNode();
-        
-        ObjectNode contentProp = objectMapper.createObjectNode();
-        contentProp.put("type", "string");
-        contentProp.put("description", "The note content to save");
-        properties.set("content", contentProp);
-        
-        ObjectNode channelProp = objectMapper.createObjectNode();
-        channelProp.put("type", "string");
-        channelProp.put("description", "Source channel (e.g., 'ai-assistant', 'claude', 'kiro'). Default is 'ai-assistant'");
-        properties.set("channel", channelProp);
-        
-        ObjectNode encryptedProp = objectMapper.createObjectNode();
-        encryptedProp.put("type", "boolean");
-        encryptedProp.put("description", "Whether the note content has already been encrypted or not. Default is false");
-        properties.set("encrypted", encryptedProp);
-        
-        inputSchema.set("properties", properties);
-        
-        ArrayNode required = objectMapper.createArrayNode();
-        required.add("content");
-        inputSchema.set("required", required);
-        
-        tool.set("inputSchema", inputSchema);
-        
-        tools.add(tool);
-        result.set("tools", tools);
-        
-        return result;
-    }
-    
-    /**
-     * Handle tools/call request
-     */
-    private ObjectNode handleToolsCall(JsonNode params) {
-        String toolName = params.path("name").asText();
-        JsonNode arguments = params.path("arguments");
-        
-        if (!"add_note".equals(toolName)) {
-            ObjectNode error = objectMapper.createObjectNode();
-            error.put("code", -32602);
-            error.put("message", "Unknown tool: " + toolName);
-            
-            ObjectNode result = objectMapper.createObjectNode();
-            result.set("error", error);
-            return result;
+
+    private Reply handleHttp(HttpExchange exchange) throws IOException {
+        Headers headers = exchange.getRequestHeaders();
+        if (headers.containsKey("Origin")) {
+            int port = exchange.getLocalAddress().getPort();
+            List<String> origins = headers.get("Origin");
+            if (origins.size() != 1 || !List.of("http://localhost:" + port, "http://127.0.0.1:" + port,
+                    "http://[::1]:" + port).contains(origins.getFirst())) {
+                return new Reply(403, null);
+            }
         }
-        
-        // Convert arguments to Map
-        @SuppressWarnings("unchecked")
-        Map<String, Object> argsMap = objectMapper.convertValue(arguments, Map.class);
-        
-        // Execute tool
-        McpToolResult toolResult = addNoteTool.execute(argsMap);
-        
-        // Convert to MCP response format
-        ObjectNode result = objectMapper.createObjectNode();
-        
-        ArrayNode content = objectMapper.createArrayNode();
-        for (McpToolResult.ContentItem item : toolResult.content()) {
-            ObjectNode contentItem = objectMapper.createObjectNode();
-            contentItem.put("type", item.type());
-            contentItem.put("text", item.text());
-            content.add(contentItem);
+        if (!"/mcp".equals(exchange.getRequestURI().getRawPath())) return new Reply(404, null);
+        if (!"POST".equals(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "POST");
+            return new Reply(405, null);
         }
-        
-        result.set("content", content);
-        result.put("isError", toolResult.isError());
-        
-        return result;
-    }
-    
-    private void sendJsonResponse(HttpExchange exchange, int statusCode, String json) throws IOException {
-        byte[] responseBytes = json.getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "application/json");
-        exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
-        exchange.sendResponseHeaders(statusCode, responseBytes.length);
-        try (OutputStream os = exchange.getResponseBody()) {
-            os.write(responseBytes);
+        String type = headers.getFirst("Content-Type");
+        if (type == null || headers.get("Content-Type").size() != 1
+                || !type.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
+            return new Reply(415, null);
+        }
+        byte[] bytes = exchange.getRequestBody().readNBytes(MAX_BYTES + 1);
+        if (bytes.length > MAX_BYTES) return new Reply(413, null);
+        JsonNode request;
+        try {
+            request = reader.readTree(bytes);
+        } catch (JsonProcessingException e) {
+            return error(400, null, -32700, "Parse error");
+        }
+        if (request == null || request.isMissingNode()) return error(400, null, -32700, "Parse error");
+        JsonNode id = request.get("id");
+        if (!"2.0".equals(request.path("jsonrpc").textValue()) || !request.path("method").isTextual()
+                || request.has("result") || request.has("error")
+                || (id != null && !id.isTextual() && !id.isIntegralNumber())) {
+            return error(400, id != null && (id.isTextual() || id.isIntegralNumber()) ? id : null,
+                    -32600, "Invalid request");
+        }
+        if (request.has("params") && !request.get("params").isObject()) {
+            return error(400, id, -32602, "Invalid params");
+        }
+        if (id == null) {
+            // Never execute a tool from a notification.
+            return new Reply(request.get("method").asText().startsWith("notifications/") ? 202 : 400, null);
+        }
+        try {
+            return route(headers, request, id);
+        } catch (RuntimeException e) {
+            return error(500, id, -32603, "Internal error");
         }
     }
-    
-    private void sendError(HttpExchange exchange, int statusCode, String message) throws IOException {
-        byte[] responseBytes = message.getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "text/plain");
-        exchange.sendResponseHeaders(statusCode, responseBytes.length);
-        try (OutputStream os = exchange.getResponseBody()) {
-            os.write(responseBytes);
+
+    private Reply route(Headers headers, JsonNode request, JsonNode id) {
+        String method = request.get("method").textValue();
+        JsonNode params = request.path("params");
+        JsonNode meta = params.path("_meta");
+        String version = headers.getFirst("MCP-Protocol-Version");
+        boolean modern = CURRENT.equals(version) || meta.has(VERSION) || meta.has(CAPABILITIES)
+                || headers.containsKey("Mcp-Method") || headers.containsKey("Mcp-Name")
+                || method.equals("server/discover");
+        if (modern) {
+            if (!meta.path(VERSION).isTextual() || !meta.path(CAPABILITIES).isObject()) {
+                return error(400, id, -32602, "Missing or invalid request metadata");
+            }
+            if (!matches(headers, "MCP-Protocol-Version", meta.get(VERSION).textValue())
+                    || !matches(headers, "Mcp-Method", method)
+                    || !validName(headers, method, params)) {
+                return error(400, id, -32020, "Header mismatch");
+            }
+            if (!CURRENT.equals(version)) return unsupported(id, version);
+        } else if (version != null && (!SUPPORTED.contains(version) || headers.get("MCP-Protocol-Version").size() != 1)) {
+            return unsupported(id, version);
         }
+        return protocol.dispatch(request, modern);
+    }
+
+    private static boolean matches(Headers headers, String key, String value) {
+        return List.of(value).equals(headers.get(key));
+    }
+
+    private static boolean validName(Headers headers, String method, JsonNode params) {
+        String key = switch (method) {
+            case "tools/call", "prompts/get" -> "name";
+            case "resources/read" -> "uri";
+            default -> null;
+        };
+        if (key == null) return !headers.containsKey("Mcp-Name");
+        String name = headers.getFirst("Mcp-Name");
+        if (name == null || headers.get("Mcp-Name").size() != 1) return false;
+        if (name.startsWith("=?base64?") && name.endsWith("?=")) {
+            if (name.length() <= 11) return false;
+            try {
+                name = new String(Base64.getDecoder().decode(name.substring(9, name.length() - 2)), StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException e) {
+                return false;
+            }
+        }
+        return name.equals(params.path(key).textValue());
     }
 }

@@ -1,5 +1,8 @@
 package cn.keevol.keenotes.mobilefx;
 
+import cn.keevol.keenotes.mcp.SimpleMcpServer;
+import javafx.concurrent.Service;
+import javafx.concurrent.Task;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
@@ -24,10 +27,20 @@ public class AIView extends VBox {
     private final SearchSettingsPane searchSettings = new SearchSettingsPane();
     private final Subscription tabContentLayoutSubscription;
     private final PauseTransition copyFeedback = new PauseTransition(Duration.seconds(2));
+    private final PauseTransition statusFeedback = new PauseTransition(Duration.seconds(3));
+    private final Service<Boolean> restartServer = new Service<>() {
+        @Override protected Task<Boolean> createTask() {
+            return new Task<>() {
+                @Override protected Boolean call() { return SimpleMcpServer.restart(); }
+            };
+        }
+    };
 
     public void dispose() {
         tabContentLayoutSubscription.unsubscribe();
         copyFeedback.stop();
+        statusFeedback.stop();
+        restartServer.cancel();
         searchSettings.dispose();
     }
     
@@ -35,6 +48,7 @@ public class AIView extends VBox {
     private final TextField mcpServerPortField;
     private final Label mcpStatusLabel;
     private final Label mcpEndpointLabel;
+    private final javafx.scene.control.TextArea configText = new javafx.scene.control.TextArea();
     
     public AIView() {
         this.settings = SettingsService.getInstance();
@@ -43,6 +57,9 @@ public class AIView extends VBox {
         this.mcpServerPortField = new TextField();
         this.mcpStatusLabel = new Label("");
         this.mcpEndpointLabel = new Label();
+        statusFeedback.setOnFinished(e -> mcpStatusLabel.setText(""));
+        restartServer.setOnSucceeded(e -> showRestartResult(restartServer.getValue()));
+        restartServer.setOnFailed(e -> showRestartResult(false));
         
         setPadding(new Insets(0));
         setSpacing(0);
@@ -88,6 +105,14 @@ public class AIView extends VBox {
         getChildren().add(contentArea);
     }
     
+    private void showRestartResult(boolean started) {
+        int port = settings.getMcpServerPort();
+        mcpStatusLabel.setText(started ? "✓ MCP server restarted on port " + port
+                : "MCP server not running. Check settings and port " + port);
+        mcpStatusLabel.setStyle(started ? "-fx-text-fill: #4CAF50;" : "-fx-text-fill: #D64545;");
+        statusFeedback.playFromStart();
+    }
+
     private VBox createMcpSection() {
         VBox section = new VBox(12);
         section.setPadding(new Insets(24, 0, 8, 0));
@@ -132,27 +157,14 @@ public class AIView extends VBox {
                 
                 if (inputPort != currentPort) {
                     // Port changed, update and restart
-                    final int finalInputPort = inputPort;
-                    settings.setMcpServerPort(finalInputPort);
+                    settings.setMcpServerPort(inputPort);
                     settings.save();
-                    mcpServerPortField.setText(String.valueOf(finalInputPort));
+                    mcpServerPortField.setText(String.valueOf(settings.getMcpServerPort()));
                     updateMcpEndpointLabel(); // Update endpoint label
                     mcpStatusLabel.setText("✓ Saved. Restarting MCP server...");
                     mcpStatusLabel.setStyle("-fx-text-fill: #4CAF50;");
-                    Thread.ofVirtual().start(() -> {
-                        cn.keevol.keenotes.mcp.SimpleMcpServer.restart();
-                        javafx.application.Platform.runLater(() -> {
-                            mcpStatusLabel.setText("✓ MCP server restarted on port " + finalInputPort);
-                            new Thread(() -> {
-                                try {
-                                    Thread.sleep(3000);
-                                    javafx.application.Platform.runLater(() -> mcpStatusLabel.setText(""));
-                                } catch (InterruptedException e) {
-                                    Thread.currentThread().interrupt();
-                                }
-                            }).start();
-                        });
-                    });
+                    statusFeedback.stop();
+                    restartServer.restart();
                 }
             }
         });
@@ -180,18 +192,7 @@ public class AIView extends VBox {
             mcpStatusLabel.setText("✓ Copied to clipboard!");
             mcpStatusLabel.setStyle("-fx-text-fill: #4CAF50;");
             
-            // Clear after 2 seconds
-            new Thread(() -> {
-                try {
-                    Thread.sleep(2000);
-                    javafx.application.Platform.runLater(() -> {
-                        mcpStatusLabel.setText("");
-                        mcpStatusLabel.setStyle("");
-                    });
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            }).start();
+            statusFeedback.playFromStart();
         });
         
         Label endpointSpacer = new Label();
@@ -223,6 +224,15 @@ public class AIView extends VBox {
     private void updateMcpEndpointLabel() {
         int port = settings.getMcpServerPort();
         mcpEndpointLabel.setText("Endpoint: http://localhost:" + port + "/mcp");
+        configText.setText("""
+            {
+              "mcpServers": {
+                "keenotes": {
+                  "url": "http://localhost:%d/mcp",
+                  "transport": "http"
+                }
+              }
+            }""".formatted(port));
     }
     
     private VBox createExampleConfigSection() {
@@ -251,18 +261,6 @@ public class AIView extends VBox {
         exampleDesc.getStyleClass().add("field-hint");
         
         // Configuration example text
-        int port = settings.getMcpServerPort();
-        String configExample = String.format("""
-            {
-              "mcpServers": {
-                "keenotes": {
-                  "url": "http://localhost:%d/mcp",
-                  "transport": "http"
-                }
-              }
-            }""", port);
-        
-        javafx.scene.control.TextArea configText = new javafx.scene.control.TextArea(configExample);
         configText.setEditable(false);
         configText.setWrapText(false);
         configText.setPrefRowCount(11);

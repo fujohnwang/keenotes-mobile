@@ -188,7 +188,7 @@ public class Main extends Application {
             }
 
             // Stop MCP Server
-            cn.keevol.keenotes.mcp.SimpleMcpServer.stop();
+            cn.keevol.keenotes.mcp.SimpleMcpServer.shutdown();
 
             // Stop local import server (shuts down executor + HTTP server)
             SimpleForwardServer.stop();
