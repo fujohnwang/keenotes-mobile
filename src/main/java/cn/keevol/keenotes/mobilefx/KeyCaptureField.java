@@ -1,5 +1,6 @@
 package cn.keevol.keenotes.mobilefx;
 
+import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Label;
@@ -18,6 +19,7 @@ import java.util.Set;
 public class KeyCaptureField extends HBox {
     
     private final Label displayLabel;
+    private final ChangeListener<ThemeService.Theme> themeListener;
     private boolean isRecording = false;
     private String currentShortcut = "";
     private final Set<KeyCode> pressedKeys = new HashSet<>();
@@ -30,9 +32,9 @@ public class KeyCaptureField extends HBox {
         setMaxWidth(200);
         
         // Listen to theme changes
-        ThemeService.getInstance().currentThemeProperty().addListener((obs, oldTheme, newTheme) -> {
-            javafx.application.Platform.runLater(this::updateStyle);
-        });
+        themeListener = (obs, oldTheme, newTheme) ->
+                javafx.application.Platform.runLater(this::updateStyle);
+        ThemeService.getInstance().currentThemeProperty().addListener(themeListener);
         
         displayLabel = new Label("Click to set");
         displayLabel.getStyleClass().add("key-capture-label");
@@ -60,6 +62,10 @@ public class KeyCaptureField extends HBox {
         });
         
         updateStyle();
+    }
+
+    public void dispose() {
+        ThemeService.getInstance().currentThemeProperty().removeListener(themeListener);
     }
     
     /**

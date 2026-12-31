@@ -607,8 +607,7 @@ public class NoteCardView extends StackPane {
                 noteData.createdAt,
                 noteData.encryptedContent
         );
-        NoteShareDialog dialog = new NoteShareDialog(owner, snapshot);
-        dialog.show();
+        NoteShareDialog.open(owner, snapshot);
     }
 
     /**

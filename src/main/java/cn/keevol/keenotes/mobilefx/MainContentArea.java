@@ -779,10 +779,15 @@ public class MainContentArea extends StackPane {
             return;
         }
 
-        if (noteInputPanel.hasDraftText() && !confirmOverwriteDraft()) {
-            return;
+        String content = note.content;
+        if (noteInputPanel.hasDraftText()) {
+            confirmOverwriteDraft(() -> replaceDraft(content));
+        } else {
+            replaceDraft(content);
         }
+    }
 
+    private void replaceDraft(String content) {
         if (showingPendingList) {
             showingPendingList = false;
             int idx = noteModePanel.getChildren().size() - 1;
@@ -791,7 +796,7 @@ public class MainContentArea extends StackPane {
             loadRecentNotes();
         }
 
-        noteInputPanel.replaceDraftText(note.content);
+        noteInputPanel.replaceDraftText(content);
 
         if (currentPanel == noteModePanel) {
             noteInputPanel.requestInputFocus();
@@ -809,7 +814,16 @@ public class MainContentArea extends StackPane {
         }
     }
 
-    private boolean confirmOverwriteDraft() {
+    private void confirmOverwriteDraft(Runnable replace) {
+        if (getScene() != null && getScene().getRoot() instanceof ModalHost host) {
+            VBox panel = createOverwriteDraftDialogContent(confirmed -> {
+                host.dismiss();
+                if (confirmed) replace.run();
+            });
+            panel.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+            host.present(panel, () -> panel.setDisable(true));
+            return;
+        }
         Dialog<Boolean> dialog = new Dialog<>();
         dialog.initStyle(StageStyle.TRANSPARENT);
 
@@ -827,7 +841,10 @@ public class MainContentArea extends StackPane {
             hiddenCancel.setManaged(false);
         }
 
-        dialog.getDialogPane().setContent(createOverwriteDraftDialogContent(dialog));
+        dialog.getDialogPane().setContent(createOverwriteDraftDialogContent(confirmed -> {
+            dialog.setResult(confirmed);
+            dialog.close();
+        }));
         dialog.getDialogPane().setStyle("-fx-background-color: transparent; -fx-padding: 0;");
         dialog.setResultConverter(buttonType -> false);
         dialog.setOnShown(e -> {
@@ -836,10 +853,10 @@ public class MainContentArea extends StackPane {
             }
         });
 
-        return dialog.showAndWait().orElse(false);
+        if (dialog.showAndWait().orElse(false)) replace.run();
     }
 
-    private VBox createOverwriteDraftDialogContent(Dialog<Boolean> dialog) {
+    private VBox createOverwriteDraftDialogContent(Consumer<Boolean> finish) {
         VBox root = new VBox(18);
         root.setPadding(new Insets(22));
         root.setPrefWidth(420);
@@ -873,19 +890,15 @@ public class MainContentArea extends StackPane {
         header.getChildren().addAll(iconBadge, copy);
 
         Button cancelButton = new Button("Cancel");
+        cancelButton.setId("draft-cancel");
         applyOverwriteDialogButtonStyle(cancelButton, false);
-        cancelButton.setOnAction(e -> {
-            dialog.setResult(false);
-            dialog.close();
-        });
+        cancelButton.setOnAction(e -> finish.accept(false));
 
         Button replaceButton = new Button("Replace draft");
+        replaceButton.setId("draft-replace");
         applyOverwriteDialogButtonStyle(replaceButton, true);
         replaceButton.setDefaultButton(true);
-        replaceButton.setOnAction(e -> {
-            dialog.setResult(true);
-            dialog.close();
-        });
+        replaceButton.setOnAction(e -> finish.accept(true));
 
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);

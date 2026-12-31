@@ -186,20 +186,21 @@ public class LocalSearchEngineTest {
         try (LocalSearchEngine engine = new LocalSearchEngine(db, new CountingEmbeddings())) {
             engine.configure(config);
             sync(db, 1, "数据库", true);
-            SearchStore store = new SearchStore(db);
-            try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
-                s.executeUpdate("UPDATE search_pending SET attempts=3, retry_at=9999999999999, error='failed'");
+            try (SearchStore store = new SearchStore(db)) {
+                try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
+                    s.executeUpdate("UPDATE search_pending SET attempts=3, retry_at=9999999999999, error='failed'");
+                }
+                engine.retryKeywordFailures();
+                assertEquals(1, store.pending(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, 10).size());
+                assertTrue(store.pending(SearchStore.VECTOR, config.profile(), 10).isEmpty());
+                engine.drainKeywords();
+                assertEquals(1, engine.status(config).vectors().failed());
+                engine.retryVectorFailures();
+                assertEquals(1, store.pending(SearchStore.VECTOR, config.profile(), 10).size());
+                assertTrue(store.pending(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, 10).isEmpty());
+                engine.drainVectors(config);
+                assertEquals(0, engine.status(config).vectors().pending());
             }
-            engine.retryKeywordFailures();
-            assertEquals(1, store.pending(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, 10).size());
-            assertTrue(store.pending(SearchStore.VECTOR, config.profile(), 10).isEmpty());
-            engine.drainKeywords();
-            assertEquals(1, engine.status(config).vectors().failed());
-            engine.retryVectorFailures();
-            assertEquals(1, store.pending(SearchStore.VECTOR, config.profile(), 10).size());
-            assertTrue(store.pending(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, 10).isEmpty());
-            engine.drainVectors(config);
-            assertEquals(0, engine.status(config).vectors().pending());
         }
     }
 
@@ -222,7 +223,9 @@ public class LocalSearchEngineTest {
             });
             assertTrue("Publishing the new profile must not hide a previously visible note", engine.search("relax", next).ids().contains(2L));
             sync(db, 3, "山间散步", true);
-            assertEquals("Retired profiles must stop accumulating jobs", 0, new SearchStore(db).pendingCounts(SearchStore.VECTOR, first.profile())[0]);
+            try (SearchStore store = new SearchStore(db)) {
+                assertEquals("Retired profiles must stop accumulating jobs", 0, store.pendingCounts(SearchStore.VECTOR, first.profile())[0]);
+            }
         }
     }
 
@@ -233,7 +236,8 @@ public class LocalSearchEngineTest {
             engine.configure(config);
             sync(db, 1, "旧账号数据库", true);
             engine.drainKeywords(); engine.drainVectors(config);
-            String oldEpoch = new SearchStore(db).epoch();
+            String oldEpoch;
+            try (SearchStore store = new SearchStore(db)) { oldEpoch = store.epoch(); }
             Path oldIndex = db.getParent().resolve("search").resolve(oldEpoch);
             assertTrue(java.nio.file.Files.isDirectory(oldIndex));
             try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
@@ -255,14 +259,15 @@ public class LocalSearchEngineTest {
             assertThrows(java.util.concurrent.CancellationException.class,
                     () -> engine.rebuildKeywords(() -> true, (done, total) -> { }));
         }
-        SearchStore store = new SearchStore(db);
         try (LocalSearchEngine engine = new LocalSearchEngine(db, EmbeddingClient.unavailable())) {
             engine.rebuildKeywords(() -> false, (done, total) -> { });
         }
-        Path base = db.getParent().resolve("search").resolve(store.epoch()).resolve("keyword")
-                .resolve(SearchStore.KEYWORD_PROFILE).resolve(store.meta("base.keyword." + SearchStore.KEYWORD_PROFILE));
-        try (var paths = java.nio.file.Files.walk(base)) {
-            for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(path);
+        try (SearchStore store = new SearchStore(db)) {
+            Path base = db.getParent().resolve("search").resolve(store.epoch()).resolve("keyword")
+                    .resolve(SearchStore.KEYWORD_PROFILE).resolve(store.meta("base.keyword." + SearchStore.KEYWORD_PROFILE));
+            try (var paths = java.nio.file.Files.walk(base)) {
+                for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.delete(path);
+            }
         }
         try (LocalSearchEngine engine = new LocalSearchEngine(db, EmbeddingClient.unavailable())) {
             assertTrue(engine.search("数据库", EmbeddingConfig.disabled()).partial());
@@ -365,9 +370,10 @@ public class LocalSearchEngineTest {
             s.execute("UPDATE notes_cache SET created_at=NULL WHERE id=5");
         }
         var scores = java.util.Map.of(1L, 1.0, 2L, 1.0, 3L, 1.0, 4L, 0.5, 5L, 1.0);
-        SearchStore store = new SearchStore(db);
-        assertEquals(List.of(3L, 2L, 1L, 5L, 4L), store.rank(scores, 100));
-        assertEquals(List.of(3L, 2L), store.rank(scores, 2));
+        try (SearchStore store = new SearchStore(db)) {
+            assertEquals(List.of(3L, 2L, 1L, 5L, 4L), store.rank(scores, 100));
+            assertEquals(List.of(3L, 2L), store.rank(scores, 2));
+        }
     }
 
     @Test public void restartingDuringModelMigrationResolvesThePublishedProvidersCredentials() throws Exception {
@@ -379,7 +385,9 @@ public class LocalSearchEngineTest {
             engine.rebuildVectors(first, () -> false, (done, total) -> {});
             engine.configure(next);
         }
-        assertFalse(new SearchStore(db).meta("active.vector").contains("secret"));
+        try (SearchStore store = new SearchStore(db)) {
+            assertFalse(store.meta("active.vector").contains("secret"));
+        }
         CountingEmbeddings client = new CountingEmbeddings() {
             @Override public float[] embedQuery(EmbeddingConfig config, String query) {
                 assertEquals(first.profile(), config.profile());
@@ -428,6 +436,86 @@ public class LocalSearchEngineTest {
             });
             assertEquals(List.of(1L), engine.search("网络", EmbeddingConfig.disabled()).ids());
             assertTrue(engine.search("缓存", EmbeddingConfig.disabled()).ids().isEmpty());
+        }
+    }
+
+    @Test public void retiredEpochIsCleanedAfterRebuildFinishesWithoutFurtherKeywordWrites() throws Exception {
+        Path db = database();
+        try (LocalSearchEngine engine = new LocalSearchEngine(db, EmbeddingClient.unavailable())) {
+            sync(db, 1, "旧账号笔记", true);
+            engine.drainKeywords();
+            String oldEpoch;
+            try (SearchStore store = new SearchStore(db)) { oldEpoch = store.epoch(); }
+            Path oldIndex = db.getParent().resolve("search").resolve(oldEpoch);
+            assertTrue(java.nio.file.Files.isDirectory(oldIndex));
+
+            assertThrows(java.io.IOException.class, () ->
+                    engine.rebuildKeywords(() -> false, (done, total) -> {
+                        if (done != 0) return;
+                        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
+                            c.setAutoCommit(false);
+                            s.executeUpdate("DELETE FROM notes_cache");
+                            SearchStore.clear(c);
+                            c.commit();
+                            // Trigger epoch switch while building is non-empty, deferring directory cleanup.
+                            engine.drainKeywords();
+                            assertTrue(java.nio.file.Files.isDirectory(oldIndex));
+                        } catch (Exception e) { throw new RuntimeException(e); }
+                    }));
+
+            assertFalse("Deferred cleanup must run once rebuild exits", java.nio.file.Files.exists(oldIndex));
+        }
+    }
+
+    @Test public void publishFailureRollsBackAndLeavesStoreUsable() throws Exception {
+        Path db = database();
+        sync(db, 1, "事务测试", true);
+        try (SearchStore store = new SearchStore(db)) {
+            SearchStore.Build build = store.beginBuild(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE);
+            try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
+                c.setAutoCommit(false);
+                SearchStore.clear(c);
+                c.commit();
+            }
+            assertThrows(java.sql.SQLException.class,
+                    () -> store.publish(build, SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, null));
+            assertEquals(null, store.meta("base.keyword." + SearchStore.KEYWORD_PROFILE));
+            // Subsequent transactions and queries must keep working normally on the reused store.
+            store.configure(EmbeddingConfig.disabled(), null);
+            assertEquals(0, store.pendingCounts(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE)[0]);
+        }
+    }
+
+    @Test public void publishFailureAfterFirstWriteRollsBackAndLeavesStoreUsable() throws Exception {
+        Path db = database();
+        sync(db, 1, "回滚测试", true);
+        try (SearchStore store = new SearchStore(db)) {
+            SearchStore.Build build = store.beginBuild(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE);
+            try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
+                s.execute("CREATE TRIGGER fail_build_notes_delete BEFORE DELETE ON search_build_notes "
+                        + "BEGIN SELECT RAISE(ABORT, 'simulated failure'); END");
+            }
+            SQLException thrown = assertThrows(java.sql.SQLException.class,
+                    () -> store.publish(build, SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, "{\"enabled\":true}"));
+            assertTrue("Expected trigger failure message, got: " + thrown.getMessage(),
+                    thrown.getMessage() != null && thrown.getMessage().contains("simulated failure"));
+
+            // Verify with an independent connection that putMeta() writes before the failing DELETE were rolled back.
+            try (Connection verify = DriverManager.getConnection("jdbc:sqlite:" + db);
+                 PreparedStatement p = verify.prepareStatement(
+                         "SELECT COUNT(*) FROM search_meta WHERE key IN (?, 'active.vector')")) {
+                p.setString(1, "base.keyword." + SearchStore.KEYWORD_PROFILE);
+                try (ResultSet rs = p.executeQuery()) {
+                    rs.next();
+                    assertEquals(0, rs.getInt(1));
+                }
+            }
+
+            try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db); Statement s = c.createStatement()) {
+                s.execute("DROP TRIGGER fail_build_notes_delete");
+            }
+            store.publish(build, SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, null);
+            assertEquals(build.id(), store.meta("base.keyword." + SearchStore.KEYWORD_PROFILE));
         }
     }
 }

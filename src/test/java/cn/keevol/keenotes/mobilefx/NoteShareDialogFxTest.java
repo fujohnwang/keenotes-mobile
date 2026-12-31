@@ -1,6 +1,11 @@
 package cn.keevol.keenotes.mobilefx;
 
 import javafx.application.Platform;
+import javafx.scene.Scene;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
@@ -37,6 +42,48 @@ public class NoteShareDialogFxTest {
             Platform.exit();
         }
         if (originalHome != null) System.setProperty("user.home", originalHome);
+    }
+
+    @Test public void macShareUsesOwnerSceneAndReleasesItOnDismissal() throws Exception {
+        Assume.assumeTrue(System.getProperty("os.name").startsWith("Mac"));
+        fx(() -> {
+            var note = new LocalCacheService.NoteData(6, "分享测试", "desktop", "2026-10-11T01:41:00Z", null);
+            var card = new NoteCardView(note);
+            var host = new ModalHost(card);
+            var stage = new Stage();
+            var scene = new Scene(host, 900, 650);
+            stage.setScene(scene);
+            stage.show();
+            try {
+                var share = card.lookupAll(".button").stream().filter(Button.class::isInstance)
+                        .map(Button.class::cast).filter(b -> b.getTooltip() != null &&
+                                b.getTooltip().getText().equals("Share as poster or video")).findFirst().orElseThrow();
+                int windows = Window.getWindows().size();
+                for (int i = 0; i < 3; i++) {
+                    share.requestFocus();
+                    share.fire();
+                    assertEquals("Sharing must not allocate another window", windows, Window.getWindows().size());
+                    assertSame(scene, stage.getScene());
+                    assertNotNull(host.lookup("#poster-theme-next"));
+                    assertTrue(card.isDisabled());
+                    if (i == 0) {
+                        scene.getFocusOwner().fireEvent(new KeyEvent(KeyEvent.KEY_PRESSED, "", "",
+                                KeyCode.ESCAPE, false, false, false, false));
+                    } else if (i == 1) {
+                        ((Button) host.lookup("#poster-close")).fire();
+                    } else {
+                        stage.hide();
+                    }
+                    assertFalse(card.isDisabled());
+                    if (stage.isShowing()) assertSame(share, scene.getFocusOwner());
+                    assertNull(host.lookup("#poster-theme-next"));
+                    assertEquals(1, host.getChildren().size());
+                }
+            } finally {
+                stage.close();
+            }
+            return null;
+        });
     }
 
     @Test public void manualCarouselExportsCurrentPaletteAndReopensOnPaper() throws Exception {
@@ -134,7 +181,8 @@ public class NoteShareDialogFxTest {
                         screen.getHeight() * 0.8, dialog.getHeight(), 2);
                 assertTrue(dialog.getY() >= screen.getMinY());
                 assertTrue(dialog.getY() + dialog.getHeight() <= screen.getMaxY() + 1);
-                var pane = dialog.getDialogPane();
+                // Exercise the shared preview content. DialogPane itself resizes to the live window.
+                var pane = (NoteSharePane) dialog.getDialogPane().getContent();
                 ScrollPane scroll = (ScrollPane) pane.lookup(".scroll-pane");
                 ImageView image = (ImageView) pane.lookup(".image-view");
                 double previousWidth = 0;
@@ -143,6 +191,7 @@ public class NoteShareDialogFxTest {
                     pane.resize(560, height);
                     pane.applyCss();
                     pane.layout();
+                    assertEquals("Simulated height must be applied", height, pane.getHeight(), 1);
                     scroll.layout();
                     var viewport = scroll.getViewportBounds();
                     assertTrue("Preview should grow with available height", image.getFitWidth() > previousWidth);

@@ -52,6 +52,48 @@ public class SearchFxTest {
         if (originalHome != null) System.setProperty("user.home", originalHome);
     }
 
+    @Test public void draftOverlayRequiresConfirmationAndBlocksNavigation() throws Exception {
+        fx(() -> {
+            var view = new DesktopMainView();
+            var host = new ModalHost(view);
+            var scene = new Scene(host, 900, 650);
+            var stage = new Stage();
+            stage.setScene(scene);
+            var settings = SettingsService.getInstance();
+            var previous = settings.getSearchShortcut();
+            try {
+                settings.setSearchShortcut("Alt+S");
+                stage.show();
+                var editor = (TextArea) view.lookup(".unified-note-input");
+                editor.setText("草稿");
+                var revise = ((NotesDisplayPanel) view.lookup(".notes-display-panel")).getOnReviseNote();
+                var note = new LocalCacheService.NoteData(7, "新内容", "desktop", "2026-12-31", null);
+                // If a blocking Dialog regresses, release its nested event loop so the assertion can fail.
+                Platform.runLater(() -> javafx.stage.Window.getWindows().stream()
+                        .filter(w -> w instanceof Stage child && child.getOwner() == stage)
+                        .findFirst().ifPresent(javafx.stage.Window::hide));
+                revise.accept(note);
+                assertTrue(view.isDisabled());
+                assertEquals("草稿", editor.getText());
+                fireAltKey(scene, KeyCode.S, "ß");
+                assertEquals(DesktopMainView.ViewMode.NOTE, view.getCurrentMode());
+                ((Button) host.lookup("#draft-cancel")).fire();
+                assertEquals("草稿", editor.getText());
+                assertFalse(view.isDisabled());
+                revise.accept(note);
+                ((Button) host.lookup("#draft-replace")).fire();
+                assertEquals("新内容", editor.getText());
+                assertFalse(view.isDisabled());
+                assertEquals(1, host.getChildren().size());
+            } finally {
+                stage.close();
+                view.dispose();
+                settings.setSearchShortcut(previous);
+            }
+            return null;
+        });
+    }
+
     @Test public void navigationShortcutsKeepTheirCharactersOutOfDraftAndSearch() throws Exception {
         var view = fx(DesktopMainView::new);
         var settings = SettingsService.getInstance();

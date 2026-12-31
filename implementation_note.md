@@ -373,3 +373,12 @@
 - Take Note 或 Search 快捷键命中后，只拦截紧随该次按键的 `KEY_TYPED`。下一次按键或松键会清除标记。
 - macOS 原生按键验证通过。搜索绑定 `Option+S` 时，往返后草稿为空。改绑 `Option+F` 后，`Option+S` 可以输入 `ß`，新快捷键切页时也保留了这个字符。
 - 桌面回归通过 48/49 项，唯一失败项是此前已复现的分享海报预览宽度断言。
+
+## JavaFX 桌面端内存诊断与优化（2026-12-29 ~ 2026-12-31）
+
+- 保留 JavaFX 27.0.1、默认 Metal 和打包参数。搜索复用 SQLite 连接，异常时回滚，连接状态不确定时丢弃。降低轮询频率会增加索引可见延迟。旧索引清理失败后空闲时退避 30 秒重试。四处 ThemeService listener 随视图释放。
+- macOS 分享和覆盖草稿确认改用主 Scene 内的 ModalHost。面板受主窗口大小限制，关闭恢复焦点，分享关闭取消预览。其他平台保留 Dialog。海报尺寸测试直接调整共享内容，避免 DialogPane 受当前屏幕高度限制。
+- Retina 2×、JDK 25、-Xmx512m，合成笔记预热后各开关 3 轮 × 5 次。分享 footprint 从 395→809 MB 变为 345→384 MB，IOSurface 从 48→347 MB 变为 38→38 MB。草稿取消 IOSurface 从 41→60 MB 变为 41→41 MB。短测未验证长期上限。
+- 隔离实验中同帧关闭 Stage 无明显图形增长，跨帧 Popup、低频 Stage、同 Stage 反复换 Scene 均增长，尚未定位具体原生分配点。
+- 不加载 KeeNotes，向本进程注入 100 次 NSSystemColorsDidChangeNotification 后，GC 后 Color 增加 4600、Color[] 增加 100，空闲对照不变。独立堆快照确认 JNI_LOCAL 直接持有这两类对象。应用层未修复此 JavaFX 原生路径，历史平均 15 秒一批不代表固定触发周期。
+- JavaFX 25.0.2 对照同样滞留（注入组 +101 批，空闲组 +1 批）。JDK 27 全量 Maven 62/62 通过，含 10 万笔记容量测试。JDK 25 另跑桌面 54/54 通过。

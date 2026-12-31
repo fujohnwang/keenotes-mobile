@@ -22,7 +22,10 @@ public final class LocalSearchEngine implements AutoCloseable {
     private final Map<String, Handle> families = new HashMap<>();
     private final Set<String> building = ConcurrentHashMap.newKeySet();
     private final ObjectMapper json = new ObjectMapper();
+    private static final long CLEANUP_RETRY_BACKOFF_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
     private String epoch;
+    private volatile boolean cleanupPending;
+    private volatile long nextCleanupRetryNanos;
     private volatile boolean closed;
     private volatile EmbeddingConfig desired = EmbeddingConfig.disabled();
     private volatile EmbeddingConfig activeVector;
@@ -36,9 +39,15 @@ public final class LocalSearchEngine implements AutoCloseable {
         this.embeddings = embeddings;
         this.credentials = credentials;
         this.root = database.toAbsolutePath().getParent().resolve("search");
-        this.epoch = store.epoch();
-        loadActiveConfig();
-        cleanupRetiredEpochs();
+        try {
+            this.epoch = store.epoch();
+            loadActiveConfig();
+            cleanupRetiredEpochs();
+        } catch (Throwable failure) {
+            try { this.store.close(); }
+            catch (Throwable closeError) { failure.addSuppressed(closeError); }
+            throw failure;
+        }
     }
 
     private void loadActiveConfig() throws SQLException, IOException {
@@ -68,6 +77,8 @@ public final class LocalSearchEngine implements AutoCloseable {
             families.clear(); epoch = current;
             loadActiveConfig();
             store.configure(desired, activeVector == null ? null : activeVector.profile());
+            cleanupPending = true;
+            cleanupRetiredEpochs();
         }
         return epoch;
     }
@@ -102,8 +113,10 @@ public final class LocalSearchEngine implements AutoCloseable {
                     store.failed(handle.epoch(), SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, entry.work(), safeError(e));
                 }
             }
+            cleanupRetiredEpochs();
+        } else if (cleanupPending && building.isEmpty() && System.nanoTime() >= nextCleanupRetryNanos) {
+            cleanupRetiredEpochs();
         }
-        cleanupRetiredEpochs();
     }
 
     private void writeVector(Handle handle, EmbeddingConfig config, SearchStore.Work job) throws SQLException, IOException {
@@ -225,7 +238,13 @@ public final class LocalSearchEngine implements AutoCloseable {
                 }
             }
             cleanupBases(handle.path(), build.id());
-        } finally { building.remove(key); }
+        } finally {
+            building.remove(key);
+            if (cleanupPending && building.isEmpty()) {
+                try { cleanupRetiredEpochs(); }
+                catch (IOException | RuntimeException ignored) { }
+            }
+        }
     }
 
     private static boolean covered(Handle handle, Map<Long, String> expected, Map.Entry<Long, String> note) {
@@ -233,12 +252,22 @@ public final class LocalSearchEngine implements AutoCloseable {
     }
 
     private synchronized void cleanupRetiredEpochs() throws IOException {
-        if (!building.isEmpty() || !Files.isDirectory(root)) return;
+        if (!building.isEmpty()) {
+            cleanupPending = true;
+            return;
+        }
+        cleanupPending = false;
+        nextCleanupRetryNanos = 0;
+        if (!Files.isDirectory(root)) return;
         try (var dirs = Files.list(root)) {
             for (Path dir : dirs.toList()) {
                 String name = dir.getFileName().toString();
                 if (!name.equals(epoch) && name.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) deleteTree(dir);
             }
+        } catch (IOException | RuntimeException e) {
+            cleanupPending = true;
+            nextCleanupRetryNanos = System.nanoTime() + CLEANUP_RETRY_BACKOFF_NANOS;
+            throw e;
         }
     }
 
@@ -367,7 +396,10 @@ public final class LocalSearchEngine implements AutoCloseable {
         if (closed) return;
         closed = true;
         try { for (Handle handle : families.values()) handle.index().close(); }
-        finally { embeddings.close(); }
+        finally {
+            try { embeddings.close(); }
+            finally { store.close(); }
+        }
     }
 
     private record Handle(IndexFamily index, String epoch, Path path) { }

@@ -182,6 +182,14 @@ public class SettingsPreferencesView extends VBox {
         
         loadSettings();
     }
+
+    public void dispose() {
+        takeNoteShortcutField.dispose();
+        searchShortcutField.dispose();
+        sendShortcutField.dispose();
+        zoomInShortcutField.dispose();
+        zoomOutShortcutField.dispose();
+    }
     
     private HBox createToggleRow(String labelText, ToggleSwitch toggle) {
         Label label = new Label(labelText);

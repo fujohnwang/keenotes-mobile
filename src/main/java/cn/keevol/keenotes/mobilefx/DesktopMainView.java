@@ -106,6 +106,7 @@ public class DesktopMainView extends BorderPane {
     }
 
     private void handleShortcut(KeyEvent event) {
+        if (isDisabled()) return;
         SettingsService settings = SettingsService.getInstance();
         KeyCodeCombination takeNoteShortcut = parseShortcut(settings.getTakeNoteShortcut());
         if (takeNoteShortcut != null && takeNoteShortcut.match(event)) {

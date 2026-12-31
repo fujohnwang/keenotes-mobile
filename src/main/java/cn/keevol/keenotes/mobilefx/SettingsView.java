@@ -72,6 +72,7 @@ public class SettingsView extends BorderPane {
      */
     public void dispose() {
         stopActiveFadeIn();
+        ((SettingsPreferencesView) preferencesView).dispose();
         dataImportView.dispose();
         ((AIView) aiView).dispose();
     }

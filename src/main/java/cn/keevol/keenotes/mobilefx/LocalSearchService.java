@@ -28,6 +28,10 @@ public final class LocalSearchService implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
     private final AtomicBoolean cancelKeyword = new AtomicBoolean();
     private final AtomicBoolean cancelVector = new AtomicBoolean();
+    private final Object keywordMaintainLock = new Object();
+    private final Object vectorMaintainLock = new Object();
+    private final Object keywordErrorLock = new Object();
+    private final Object vectorErrorLock = new Object();
     private final ReadOnlyObjectWrapper<LocalSearchEngine.Status> status = new ReadOnlyObjectWrapper<>();
     private final ReadOnlyStringWrapper keywordError = new ReadOnlyStringWrapper("");
     private final ReadOnlyStringWrapper vectorError = new ReadOnlyStringWrapper("");
@@ -37,6 +41,9 @@ public final class LocalSearchService implements AutoCloseable {
     private final ReadOnlyBooleanWrapper vectorRebuilding = new ReadOnlyBooleanWrapper(false);
     private final ReadOnlyObjectWrapper<EmbeddingModelCatalog> modelCatalog = new ReadOnlyObjectWrapper<>();
     private volatile EmbeddingConfig config;
+    private volatile LocalSearchEngine.Status lastStatus;
+    private volatile String lastKeywordError = "";
+    private volatile String lastVectorError = "";
 
     public LocalSearchService(LocalCacheService cache, SettingsService settings) {
         this.cache = cache; this.settings = settings; this.config = settings.getEmbeddingConfig();
@@ -45,12 +52,18 @@ public final class LocalSearchService implements AutoCloseable {
             try {
                 cache.initialize();
                 LocalSearchEngine engine = new LocalSearchEngine(cache.getDatabasePath(), client, settings::getEmbeddingApiKey);
-                engine.configure(config);
-                return engine;
+                try {
+                    engine.configure(config);
+                    return engine;
+                } catch (Throwable failure) {
+                    try { engine.close(); }
+                    catch (Throwable closeError) { failure.addSuppressed(closeError); }
+                    throw failure;
+                }
             } catch (Exception e) { throw new CompletionException(e); }
         }, workers);
-        workers.scheduleWithFixedDelay(() -> maintain(false), 0, 500, TimeUnit.MILLISECONDS);
-        workers.scheduleWithFixedDelay(() -> maintain(true), 0, 1000, TimeUnit.MILLISECONDS);
+        workers.scheduleWithFixedDelay(() -> maintain(false), 0, 1000, TimeUnit.MILLISECONDS);
+        workers.scheduleWithFixedDelay(() -> maintain(true), 0, 2000, TimeUnit.MILLISECONDS);
     }
 
     private static ThreadFactory factory(String name) {
@@ -60,16 +73,37 @@ public final class LocalSearchService implements AutoCloseable {
     private void maintain(boolean vector) {
         if (closed.get() || !ready.isDone()) return;
         ReadOnlyStringWrapper error = vector ? vectorError : keywordError;
-        try {
-            LocalSearchEngine engine = ready.join();
-            if (vector) engine.drainVectors(config);
-            else {
-                engine.drainKeywords();
-                LocalSearchEngine.Status snapshot = engine.status(config);
-                ui(() -> status.set(snapshot));
+        Object lock = vector ? vectorMaintainLock : keywordMaintainLock;
+        synchronized (lock) {
+            if (closed.get() || !ready.isDone()) return;
+            try {
+                LocalSearchEngine engine = ready.join();
+                if (vector) engine.drainVectors(config);
+                else {
+                    engine.drainKeywords();
+                    LocalSearchEngine.Status snapshot = engine.status(config);
+                    if (!Objects.equals(snapshot, lastStatus)) {
+                        lastStatus = snapshot;
+                        ui(() -> status.set(snapshot));
+                    }
+                }
+                updateError(vector, error, "");
+            } catch (Exception e) {
+                updateError(vector, error, "Search indexing: " + message(e));
             }
-            ui(() -> error.set(""));
-        } catch (Exception e) { ui(() -> error.set("Search indexing: " + message(e))); }
+        }
+    }
+
+    private void updateError(boolean vector, ReadOnlyStringWrapper property, String next) {
+        Object lock = vector ? vectorErrorLock : keywordErrorLock;
+        synchronized (lock) {
+            String previous = vector ? lastVectorError : lastKeywordError;
+            if (Objects.equals(next, previous)) return;
+            if (vector) lastVectorError = next;
+            else lastKeywordError = next;
+            // Enqueue inside the lock so Platform.runLater FIFO order matches state transitions.
+            ui(() -> property.set(next));
+        }
     }
 
     public Task<ViewResult> search(String query, Consumer<ViewResult> preview) {
@@ -219,7 +253,7 @@ public final class LocalSearchService implements AutoCloseable {
                 if (vector) ready.get().retryVectorFailures();
                 else ready.get().retryKeywordFailures();
             }
-            catch (Exception e) { ui(() -> error.set(message(e))); }
+            catch (Exception e) { updateError(vector, error, message(e)); }
         });
     }
 

@@ -27,6 +27,8 @@ final class IndexFamily implements AutoCloseable {
     private Map<Long, DocState> base = Map.of();
     private Map<Long, DocState> delta;
     private Query visibility;
+    private int baseEligibleCount;
+    private int deltaEligibleCount;
     private int visibleCount;
     private boolean closed;
 
@@ -66,7 +68,9 @@ final class IndexFamily implements AutoCloseable {
             DocState before = delta.getOrDefault(e.work().id(), base.get(e.work().id()));
             if (before != null && before.eligible()) visibleCount--;
             if (e.work().eligible()) visibleCount++;
-            delta.put(e.work().id(), new DocState(e.work().hash(), e.work().eligible()));
+            DocState previousDelta = delta.put(e.work().id(), new DocState(e.work().hash(), e.work().eligible()));
+            if (previousDelta != null && previousDelta.eligible()) deltaEligibleCount--;
+            if (e.work().eligible()) deltaEligibleCount++;
         }
         visibility = null;
     }
@@ -180,16 +184,27 @@ final class IndexFamily implements AutoCloseable {
     synchronized int count() { return visibleCount; }
 
     // Base only ever holds eligible docs; Delta also keeps ineligible tombstones, so both count eligibility.
-    // ponytail: rescanned per status poll (~1/s); fold into recount() if the index ever outgrows that.
-    synchronized int baseCount() { return (int) base.values().stream().filter(DocState::eligible).count(); }
-    synchronized int deltaCount() { return (int) delta.values().stream().filter(DocState::eligible).count(); }
+    synchronized int baseCount() { return baseEligibleCount; }
+    synchronized int deltaCount() { return deltaEligibleCount; }
 
     private void recount() {
-        visibleCount = (int) base.values().stream().filter(DocState::eligible).count();
-        delta.forEach((id, state) -> {
-            if (base.containsKey(id) && base.get(id).eligible()) visibleCount--;
-            if (state.eligible()) visibleCount++;
-        });
+        int baseCount = 0;
+        for (DocState state : base.values()) {
+            if (state.eligible()) baseCount++;
+        }
+        int deltaCount = 0;
+        int visible = baseCount;
+        for (var entry : delta.entrySet()) {
+            DocState state = entry.getValue();
+            if (base.containsKey(entry.getKey()) && base.get(entry.getKey()).eligible()) visible--;
+            if (state.eligible()) {
+                deltaCount++;
+                visible++;
+            }
+        }
+        baseEligibleCount = baseCount;
+        deltaEligibleCount = deltaCount;
+        visibleCount = visible;
     }
 
     synchronized Map<Long, String> visibleHashes() {
@@ -228,7 +243,10 @@ final class IndexFamily implements AutoCloseable {
         deltaWriter.commit();
         DirectoryReader next = DirectoryReader.openIfChanged(deltaReader, deltaWriter);
         if (next != null) { deltaReader.close(); deltaReader = next; }
-        covered.forEach(delta::remove);
+        covered.forEach(id -> {
+            DocState removed = delta.remove(id);
+            if (removed != null && removed.eligible()) deltaEligibleCount--;
+        });
         visibility = null;
     }
 

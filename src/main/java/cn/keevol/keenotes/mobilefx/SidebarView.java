@@ -90,6 +90,12 @@ public class SidebarView extends VBox {
         }
         SettingsService.getInstance().showOnThisDayInYearsPastProperty().removeListener(onThisDaySettingListener);
         ThemeService.getInstance().currentThemeProperty().removeListener(themeChangeListener);
+        if (noteButton != null) noteButton.dispose();
+        if (reviewButton != null) reviewButton.dispose();
+        if (searchButton != null) searchButton.dispose();
+        if (settingsButton != null) settingsButton.dispose();
+        if (reviewPeriodsPanel != null) reviewPeriodsPanel.dispose();
+        if (settingsSubPanel != null) settingsSubPanel.dispose();
         if (serviceStatusListener != null) {
             ServiceManager.getInstance().removeListener(serviceStatusListener);
         }

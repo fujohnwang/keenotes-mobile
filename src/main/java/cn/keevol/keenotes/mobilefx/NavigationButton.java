@@ -1,5 +1,6 @@
 package cn.keevol.keenotes.mobilefx;
 
+import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -15,6 +16,7 @@ public class NavigationButton extends Button {
     
     private final Node iconNode;
     private final String text;
+    private final ChangeListener<ThemeService.Theme> themeListener;
     private boolean selected;
     private Label textLabel; // Store reference for theme updates
     
@@ -27,9 +29,13 @@ public class NavigationButton extends Button {
         updateStyle();
         
         // Listen to theme changes
-        ThemeService.getInstance().currentThemeProperty().addListener((obs, oldTheme, newTheme) -> {
-            javafx.application.Platform.runLater(this::updateStyle);
-        });
+        themeListener = (obs, oldTheme, newTheme) ->
+                javafx.application.Platform.runLater(this::updateStyle);
+        ThemeService.getInstance().currentThemeProperty().addListener(themeListener);
+    }
+
+    public void dispose() {
+        ThemeService.getInstance().currentThemeProperty().removeListener(themeListener);
     }
     
     private void setupButton() {

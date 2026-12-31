@@ -1,5 +1,6 @@
 package cn.keevol.keenotes.mobilefx;
 
+import javafx.beans.value.ChangeListener;
 import javafx.geometry.Insets;
 import javafx.scene.control.Button;
 import javafx.scene.layout.VBox;
@@ -12,6 +13,7 @@ import java.util.function.Consumer;
 public class ReviewPeriodsPanel extends VBox {
     
     private final Consumer<String> onPeriodSelected;
+    private final ChangeListener<ThemeService.Theme> themeListener;
     private Button selectedButton;
     
     public ReviewPeriodsPanel(Consumer<String> onPeriodSelected) {
@@ -22,11 +24,15 @@ public class ReviewPeriodsPanel extends VBox {
         setSpacing(6);
         
         // Listen to theme changes
-        ThemeService.getInstance().currentThemeProperty().addListener((obs, oldTheme, newTheme) -> {
-            javafx.application.Platform.runLater(this::updateThemeColors);
-        });
+        themeListener = (obs, oldTheme, newTheme) ->
+                javafx.application.Platform.runLater(this::updateThemeColors);
+        ThemeService.getInstance().currentThemeProperty().addListener(themeListener);
         
         setupButtons();
+    }
+
+    public void dispose() {
+        ThemeService.getInstance().currentThemeProperty().removeListener(themeListener);
     }
     
     private void setupButtons() {

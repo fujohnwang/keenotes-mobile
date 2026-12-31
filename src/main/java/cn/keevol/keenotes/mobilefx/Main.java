@@ -42,7 +42,13 @@ public class Main extends Application {
         Rectangle2D screenBounds = Screen.getPrimary().getVisualBounds();
         double sceneWidth = Math.min(1200, screenBounds.getWidth() * 0.9);
         double sceneHeight = Math.min(800, screenBounds.getHeight() * 0.85);
-        Scene scene = new Scene(mainView, sceneWidth, sceneHeight);
+        Scene scene;
+        if (System.getProperty("os.name", "").startsWith("Mac")) {
+            var host = new ModalHost(mainView);
+            scene = new Scene(host, sceneWidth, sceneHeight);
+        } else {
+            scene = new Scene(mainView, sceneWidth, sceneHeight);
+        }
 
         // Load theme CSS
         loadThemeCSS(scene);
