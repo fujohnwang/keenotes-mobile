@@ -253,17 +253,34 @@ public class SettingsPreferencesView extends VBox {
     }
 
     private static final class FontFamilyListCell extends javafx.scene.control.ListCell<String> {
+        private final Label name = new Label();
+        private final Label preview = new Label("笔记时光 KeeNotes 123");
+        private final HBox row = new HBox(16, name, preview);
+
+        FontFamilyListCell() {
+            row.setAlignment(Pos.CENTER_LEFT);
+            name.setMaxWidth(Double.MAX_VALUE);
+            HBox.setHgrow(name, Priority.ALWAYS);
+            name.textFillProperty().bind(textFillProperty());
+            preview.textFillProperty().bind(textFillProperty());
+            // Keep the global font-family rule from overriding the sample.
+            preview.fontProperty().bind(itemProperty()
+                    .map(family -> Font.font(family, 14))
+                    .orElse(Font.getDefault()));
+        }
+
         @Override
         protected void updateItem(String item, boolean empty) {
             super.updateItem(item, empty);
             if (empty || item == null || item.isBlank()) {
-                setText(null);
-                setFont(Font.getDefault());
+                setGraphic(null);
+                setAccessibleText(null);
                 return;
             }
 
-            setText(item);
-            setFont(Font.font(item, 13));
+            name.setText(item);
+            setAccessibleText(item);
+            setGraphic(row);
         }
     }
 }
