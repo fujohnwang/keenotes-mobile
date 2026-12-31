@@ -1,16 +1,8 @@
 /* Common Layout Styles - Shared between Dark and Light themes */
 /* Only layout-related properties (size, padding, margin, radius, etc.) */
 
-/* Font: custom font loaded in Main.java, with Android/iOS system font fallbacks */
-.root {
-    -fx-font-family: 'MiSans', 'Noto Sans CJK SC', 'Source Han Sans CN', 'Droid Sans Fallback', 'PingFang SC', 'Heiti SC', 'Microsoft YaHei', sans-serif;
-}
-
-* {
-    -fx-font-family: 'MiSans', 'Noto Sans CJK SC', 'Source Han Sans CN', 'Droid Sans Fallback', 'PingFang SC', 'Heiti SC', 'Microsoft YaHei', sans-serif;
-}
-
-.label, .text, .button, .text-field, .text-area {
+/* Keep font names readable even when a symbol font is selected. */
+.font-family-name {
     -fx-font-family: 'MiSans', 'Noto Sans CJK SC', 'Source Han Sans CN', 'Droid Sans Fallback', 'PingFang SC', 'Heiti SC', 'Microsoft YaHei', sans-serif;
 }
 

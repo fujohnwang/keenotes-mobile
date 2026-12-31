@@ -83,7 +83,7 @@ public class SettingsPreferencesView extends VBox {
             ThemeService.getInstance().setTheme(theme);
         });
 
-        // Note card font family
+        // Application font family
         noteFontFamilyComboBox = new ComboBox<>(FXCollections.observableArrayList(settings.getAvailableNoteFontFamilies()));
         noteFontFamilyComboBox.getStyleClass().add("review-period-select");
         noteFontFamilyComboBox.setMaxWidth(Double.MAX_VALUE);
@@ -166,8 +166,8 @@ public class SettingsPreferencesView extends VBox {
             createToggleRow("On this day in years past", showOnThisDayToggle),
             createToggleRow("Show Sync Channel Status", showSyncChannelStatusToggle),
             createToggleRow("Light Theme", themeToggle),
-            createFieldRow("Note Card font", noteFontFamilyComboBox,
-                "Use any font available on this system. Missing fonts on another OS will fall back automatically."),
+            createFieldRow("Application font", noteFontFamilyComboBox,
+                "Applies to notes and the entire interface. Unavailable fonts fall back automatically."),
             createShortcutRow("Take Note shortcut", takeNoteShortcutField,
                 "Click the field and press your desired key combination (e.g., Alt+T)"),
             createShortcutRow("Search shortcut", searchShortcutField, 
@@ -259,11 +259,11 @@ public class SettingsPreferencesView extends VBox {
 
         FontFamilyListCell() {
             row.setAlignment(Pos.CENTER_LEFT);
+            name.getStyleClass().add("font-family-name");
             name.setMaxWidth(Double.MAX_VALUE);
             HBox.setHgrow(name, Priority.ALWAYS);
             name.textFillProperty().bind(textFillProperty());
             preview.textFillProperty().bind(textFillProperty());
-            // Keep the global font-family rule from overriding the sample.
             preview.fontProperty().bind(itemProperty()
                     .map(family -> Font.font(family, 14))
                     .orElse(Font.getDefault()));

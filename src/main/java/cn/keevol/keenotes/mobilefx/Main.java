@@ -3,7 +3,6 @@ package cn.keevol.keenotes.mobilefx;
 import cn.keevol.keenotes.utils.SimpleForwardServer;
 import javafx.application.Application;
 import javafx.application.Platform;
-import javafx.beans.value.ChangeListener;
 import javafx.scene.Scene;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.image.Image;
@@ -21,7 +20,7 @@ public class Main extends Application {
     private DesktopMainView mainView;
     private FxRuntimeMonitor runtimeMonitor;
     private UpdateCheckService updateChecker;
-    private ChangeListener<ThemeService.Theme> themeListener;
+    private ApplicationStyles styles;
 
     @Override
     public void start(Stage stage) {
@@ -50,12 +49,7 @@ public class Main extends Application {
             scene = new Scene(mainView, sceneWidth, sceneHeight);
         }
 
-        // Load theme CSS
-        loadThemeCSS(scene);
-
-        // Listen for theme changes
-        themeListener = (obs, oldTheme, newTheme) -> Platform.runLater(() -> loadThemeCSS(scene));
-        ThemeService.getInstance().currentThemeProperty().addListener(themeListener);
+        styles = new ApplicationStyles(scene);
 
         stage.setTitle("KeeNotes (" + cn.keevol.keenotes.mobilefx.generated.BuildInfo.VERSION + ")");
         stage.setScene(scene);
@@ -183,9 +177,9 @@ public class Main extends Application {
                 runtimeMonitor.stop();
                 runtimeMonitor = null;
             }
-            if (themeListener != null) {
-                ThemeService.getInstance().currentThemeProperty().removeListener(themeListener);
-                themeListener = null;
+            if (styles != null) {
+                styles.close();
+                styles = null;
             }
 
             // Dispose UI component listeners (prevents listener leaks on singleton services)
@@ -227,23 +221,6 @@ public class Main extends Application {
             e.printStackTrace();
         }
         System.err.println("Failed to load custom font");
-    }
-
-    /**
-     * Load theme CSS files based on current theme setting
-     */
-    private void loadThemeCSS(Scene scene) {
-        scene.getStylesheets().clear();
-
-        // Always load common.css first (layout styles)
-        scene.getStylesheets().add(getClass().getResource("/styles/common.css").toExternalForm());
-
-        // Load theme-specific CSS
-        ThemeService.Theme theme = ThemeService.getInstance().getCurrentTheme();
-        String themeFile = theme == ThemeService.Theme.LIGHT ? "light.css" : "dark.css";
-        scene.getStylesheets().add(getClass().getResource("/styles/" + themeFile).toExternalForm());
-
-        System.out.println("[Main] Loaded theme: " + theme + " (" + themeFile + ")");
     }
 
     public static void main(String[] args) {

@@ -9,7 +9,6 @@ import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.layout.*;
 import javafx.scene.shape.SVGPath;
-import javafx.scene.text.Font;
 import javafx.scene.text.Text;
 import javafx.util.Duration;
 
@@ -61,7 +60,7 @@ public class NoteInputPanel extends VBox {
         
         // Create hidden Text node for accurate height measurement
         textMeasure = new Text();
-        textMeasure.setFont(Font.font("MiSans", 15)); // Match TextArea font
+        textMeasure.fontProperty().bind(noteInput.fontProperty());
         textMeasure.setWrappingWidth(500); // Will be updated based on actual width
         textMeasure.textProperty().bind(noteInput.textProperty());
         

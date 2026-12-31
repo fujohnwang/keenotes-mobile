@@ -540,19 +540,12 @@ public class NoteCardView extends StackPane {
                 "-fx-control-inner-background: transparent; " +
                         "-fx-background-color: transparent; " +
                         "-fx-text-fill: " + textColor + "; " +
-                        "-fx-font-family: " + toCssFontFamily(fontFamily) + "; " +
+                        "-fx-font-family: " + ApplicationStyles.toCssFontFamily(fontFamily) + "; " +
                         "-fx-font-size: " + fontSize + "px; " +
                         "-fx-border-width: 0; " +
                         "-fx-focus-color: transparent; " +
                         "-fx-faint-focus-color: transparent; " +
                         "-fx-cursor: hand;");
-    }
-
-    private String toCssFontFamily(String fontFamily) {
-        String safeFontFamily = (fontFamily == null || fontFamily.isBlank()) ? "System" : fontFamily;
-        return "\"" + safeFontFamily
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"") + "\"";
     }
 
     private SVGPath createShareIcon() {

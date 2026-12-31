@@ -7,6 +7,11 @@ import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.TabPane;
@@ -34,6 +39,72 @@ import static org.junit.Assert.*;
 public class SearchFxTest {
     private static String originalHome;
     private static boolean started;
+
+    @Test public void applicationFontFollowsSettingsAcrossWindows() throws Exception {
+        var settings = fx(SettingsService::getInstance);
+        String original = fx(settings::getNoteFontFamily);
+        var theme = fx(() -> ThemeService.getInstance().currentThemeProperty());
+        var previousTheme = fx(theme::get);
+        var stage = fx(() -> {
+            settings.setNoteFontFamily("Serif");
+            var window = new Stage();
+            window.setScene(new Scene(new NoteInputPanel(text -> {}), 440, 500));
+            return window;
+        });
+        var styles = fx(() -> new ApplicationStyles(stage.getScene()));
+        var menu = fx(() -> new ContextMenu(new MenuItem("Copy")));
+        var dialog = fx(() -> new Dialog<Void>());
+        try {
+            double height = fx(() -> {
+                stage.show();
+                var root = stage.getScene().getRoot();
+                var editor = (TextArea) root.lookup(".unified-note-input");
+                assertEquals("Serif", editor.getFont().getFamily());
+                editor.setText("iiiiii ".repeat(80));
+                root.layout();
+                dialog.initOwner(stage);
+                dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+                dialog.show();
+                settings.setNoteFontFamily("Monospaced");
+                return editor.getPrefHeight();
+            });
+            fx(() -> {
+                var root = stage.getScene().getRoot();
+                root.applyCss();
+                root.layout();
+                var editor = (TextArea) root.lookup(".unified-note-input");
+                assertEquals("Monospaced", editor.getFont().getFamily());
+                assertEquals(15, editor.getFont().getSize(), 0.01);
+                assertTrue(editor.getPrefHeight() > height);
+                assertEquals("Monospaced", ((Button) root.lookup(".unified-send-button")).getFont().getFamily());
+                assertEquals("Monospaced", ((Label) root.lookup(".unified-status-label")).getFont().getFamily());
+                dialog.getDialogPane().applyCss();
+                assertEquals("Monospaced", ((Button) dialog.getDialogPane().lookup(".button")).getFont().getFamily());
+                dialog.close();
+                menu.show(editor, stage.getX(), stage.getY());
+                assertEquals("Monospaced", ((Label) menu.getScene().getRoot().lookup(".label")).getFont().getFamily());
+                menu.hide();
+                theme.set(previousTheme == ThemeService.Theme.DARK ? ThemeService.Theme.LIGHT : ThemeService.Theme.DARK);
+                return null;
+            });
+            fx(() -> {
+                var root = stage.getScene().getRoot();
+                root.applyCss();
+                assertEquals("Monospaced", ((TextArea) root.lookup(".unified-note-input")).getFont().getFamily());
+                return null;
+            });
+        } finally {
+            fx(() -> {
+                menu.hide();
+                dialog.close();
+                styles.close();
+                stage.close();
+                settings.setNoteFontFamily(original);
+                theme.set(previousTheme);
+                return null;
+            });
+        }
+    }
 
     @BeforeClass public static void start() throws Exception {
         Assume.assumeTrue(Boolean.getBoolean("keenotes.search.fx.tests"));

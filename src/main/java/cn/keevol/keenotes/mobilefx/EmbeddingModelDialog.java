@@ -30,7 +30,7 @@ final class EmbeddingModelDialog extends Dialog<Void> {
         setTitle(existing == null ? "Add embedding model" : "Configure embedding model");
         if (owner != null) {
             if (owner.getWindow() != null) initOwner(owner.getWindow());
-            getDialogPane().getStylesheets().setAll(owner.getStylesheets());
+            else getDialogPane().getStylesheets().setAll(owner.getStylesheets());
         }
         getDialogPane().getStyleClass().addAll("search-settings", "embedding-model-dialog");
         getDialogPane().setId("embedding-model-editor");
