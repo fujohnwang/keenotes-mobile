@@ -13,7 +13,7 @@ jobs:
     runs-on: windows-2022
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Java 25
         uses: actions/setup-java@v6
@@ -74,7 +74,7 @@ jobs:
             --dest dist
 
       - name: Upload Windows Installers
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-installers
           path: dist/*
@@ -93,7 +93,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Java 25
         uses: actions/setup-java@v6
@@ -175,7 +175,7 @@ jobs:
           security delete-keychain build.keychain || true
 
       - name: Upload macOS Packages (${{ matrix.name-suffix }})
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: macos-packages-${{ matrix.arch }}
           path: dist/*
@@ -185,7 +185,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Java 25
         uses: actions/setup-java@v6
@@ -242,7 +242,7 @@ jobs:
           cp target/keenotes-mobile-1.0.0-SNAPSHOT.jar dist/keenotes-linux-standalone.jar
 
       - name: Upload Linux Packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-packages
           path: dist/*

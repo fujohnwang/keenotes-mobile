@@ -21,7 +21,7 @@ jobs:
     runs-on: windows-2022
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Extract version
         id: version
@@ -122,13 +122,13 @@ jobs:
             --dest dist
 
       - name: Upload Windows Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: windows-installers
           path: dist/*
 
       - name: Release to Public Repo
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: github.ref_type == 'tag'
         with:
           files: dist/*
@@ -149,7 +149,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Extract version
         id: version
@@ -772,7 +772,7 @@ jobs:
           rm -f $RUNNER_TEMP/installer_certificate.p12 || true
 
       - name: Upload macOS Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         env:
           # 设置为 4096 (4GB) 或 8192 (8GB)，取决于你的 Runner配置
           # 如果是 macOS runner，建议直接给 8192
@@ -782,7 +782,7 @@ jobs:
           path: dist/*
 
       - name: Release to Public Repo
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: github.ref_type == 'tag'
         with:
           files: dist/*
@@ -794,7 +794,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Extract version
         id: version
@@ -884,13 +884,13 @@ jobs:
             --dest dist
 
       - name: Upload Linux Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-packages
           path: dist/*
 
       - name: Release to Public Repo
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: github.ref_type == 'tag'
         with:
           files: dist/*
@@ -902,7 +902,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Extract version
         id: version
@@ -968,20 +968,20 @@ jobs:
 
       # Upload APK
       - name: Upload Android APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-apk
           path: keenotes-android/app/build/outputs/apk/release/*.apk
 
       # Upload AAB
       - name: Upload Android AAB
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: android-aab
           path: keenotes-android/app/build/outputs/bundle/release/*.aab
 
       - name: Release to Public Repo
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: github.ref_type == 'tag'
         with:
           files: |
@@ -995,7 +995,7 @@ jobs:
   #   runs-on: macos-latest
   #   steps:
   #     - name: Checkout
-  #       uses: actions/checkout@v4
+  #       uses: actions/checkout@v7
 
   #     - name: Extract version
   #       id: version
@@ -1038,7 +1038,7 @@ jobs:
   #         cd build && zip -r KeeNotes-${{ steps.version.outputs.version }}-unsigned.ipa Payload
 
   #     - name: Upload iOS Artifacts
-  #       uses: actions/upload-artifact@v4
+  #       uses: actions/upload-artifact@v7
   #       with:
   #         name: ios-ipa
   #         path: keenotes-ios/build/*.ipa
@@ -1050,7 +1050,7 @@ jobs:
       contents: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
 
@@ -1058,7 +1058,7 @@ jobs:
         run: ls -R artifacts
 
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: KeeNotes ${{ env.VERSION }}
           tag_name: ${{ github.ref_name }}

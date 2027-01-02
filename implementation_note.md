@@ -405,3 +405,8 @@
   - iOS：`ApiService.swift` 删除 `TrustAllDelegate` 并在 `deinit` 释放自建 `URLSession`；`WebSocketService.swift` 移除 `didReceive challenge` 覆写、补全 `didCompleteWithError` 避免 TLS 握手失败卡在 `.connecting`、修复 `wss://`/大写 `HTTPS://` 误降级为 `ws://`；两端通过 `SyncRedirectDelegate` 阻断 HTTPS/WSS 降级重定向；在 `ProvisioningBoundaryTests.swift` 增补 TLS/重定向用例。
 - 验证：Desktop `mvn -o test` 全量 45 项非 opt-in 用例全过（含 `SyncTlsSecurityTest` 5/5）；iOS 本机无可用模拟器（未下载），通过 `xcodebuild -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build-for-testing` 编译通过主工程及测试 target，运行时 TLS 测试待有模拟器或真机时执行 `validate-iap.sh` 验收；未提交 Git。
 - iOS App Store 发布（`1.9.5` Build `1`）：使用 `asc` CLI 完成 archive/export/upload/stage/submit（Version ID `1cf213cd-fd13-49f1-afb5-18ca2c06dccd`，Build ID `f4f91c93-ae81-4ccc-b27a-40302be7c53b`，Submission ID `f255c8d3-7643-4f98-8693-99b958597de6`）；期间补填了 `usesNonExemptEncryption=false` 及 Apple 新增年龄分级字段 `datingAndRelationships=false`、`sharedLocation=false`。备忘：本机 Homebrew GNU `rsync` 排在 `/usr/bin` 前会导致 `xcodebuild -exportArchive` 报 `Copy failed`（`--extended-attributes: unknown option`），导出时需将 `/usr/bin` 置于 `PATH` 最前。
+
+## GitHub Actions Node.js 24 全面升级（2027-01-02）
+
+- 为消除 GitHub Hosted Runner 的 Node.js 20 deprecation warning，将 `.github/workflows/` 下全部 4 个 workflow 统一升级至原生 Node 24 runtime 版本：`actions/checkout@v7`、`actions/upload-artifact@v7`、`actions/download-artifact@v8`、`softprops/action-gh-release@v3`（既有 `setup-java@v6`、`setup-android@v4`、`setup-gradle@v6` 已原生支持 Node 24，保持不变）。
+- `upload-artifact@v7` 保持默认 `archive: true`（zip 打包语义与 `@v4` 一致），`checkout@v7` 新增的 fork `pull_request_target` 限制不影响现有 `push`/`pull_request`/`workflow_dispatch` 触发配置；未提交 Git。
