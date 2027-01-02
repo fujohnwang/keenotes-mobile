@@ -3,9 +3,6 @@ package cn.keevol.keenotes.mobilefx;
 import cn.keevol.keenotes.mobilefx.utils.DateTimeUtil;
 import okhttp3.*;
 
-import javax.net.ssl.*;
-import java.security.SecureRandom;
-import java.security.cert.X509Certificate;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
@@ -31,7 +28,7 @@ public class ApiServiceV2 {
     private final CryptoService cryptoService;
 
     public ApiServiceV2() {
-        this.httpClient = createClient();
+        this.httpClient = createDefaultHttpClient();
         this.networkExecutor = new ThreadPoolExecutor(
                 0, 4, 30L, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(16),
@@ -46,30 +43,13 @@ public class ApiServiceV2 {
         this.cryptoService = new CryptoService();
     }
 
-    private OkHttpClient createClient() {
-        try {
-            // 信任所有证书
-            TrustManager[] trustAll = new TrustManager[]{
-                new X509TrustManager() {
-                    public void checkClientTrusted(X509Certificate[] chain, String authType) {}
-                    public void checkServerTrusted(X509Certificate[] chain, String authType) {}
-                    public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
-                }
-            };
-
-            SSLContext sslContext = SSLContext.getInstance("SSL");
-            sslContext.init(null, trustAll, new SecureRandom());
-
-            return new OkHttpClient.Builder()
-                    .sslSocketFactory(sslContext.getSocketFactory(), (X509TrustManager) trustAll[0])
-                    .hostnameVerifier((hostname, session) -> true)
-                    .connectTimeout(10, TimeUnit.SECONDS)
-                    .readTimeout(30, TimeUnit.SECONDS)
-                    .writeTimeout(30, TimeUnit.SECONDS)
-                    .build();
-        } catch (Exception e) {
-            return new OkHttpClient();
-        }
+    static OkHttpClient createDefaultHttpClient() {
+        return new OkHttpClient.Builder()
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .followSslRedirects(false)
+                .build();
     }
 
     public static class ApiResult {

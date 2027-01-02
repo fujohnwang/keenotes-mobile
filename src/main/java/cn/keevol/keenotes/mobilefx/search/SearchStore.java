@@ -364,6 +364,20 @@ public final class SearchStore implements AutoCloseable {
         }
     }
 
+    Long nextRetryAt(String family, String profile) throws SQLException {
+        synchronized (connLock) {
+            try (PreparedStatement p = connectionLocked().prepareStatement(
+                    "SELECT MIN(retry_at) FROM search_pending WHERE family=? AND profile=? AND attempts<3")) {
+                p.setString(1, family); p.setString(2, profile);
+                try (ResultSet rs = p.executeQuery()) {
+                    if (!rs.next()) return null;
+                    long value = rs.getLong(1);
+                    return rs.wasNull() ? null : value;
+                }
+            }
+        }
+    }
+
     record Build(String key, String id, String epoch, int total) { }
 
     record Work(long id, String body, String hash, boolean eligible, int attempts) { }

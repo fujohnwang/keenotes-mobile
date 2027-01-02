@@ -59,6 +59,10 @@ public final class LocalSearchEngine implements AutoCloseable {
 
     private synchronized Handle family(String name, String profile) throws SQLException, IOException {
         ensureCurrent();
+        return familyForCurrentEpoch(name, profile);
+    }
+
+    private synchronized Handle familyForCurrentEpoch(String name, String profile) throws SQLException, IOException {
         String key = name + "/" + profile;
         Handle handle = families.get(key);
         if (handle == null) {
@@ -90,33 +94,64 @@ public final class LocalSearchEngine implements AutoCloseable {
         store.configure(config, activeVector == null ? null : activeVector.profile());
     }
 
+    private static final int KEYWORD_BATCH_LIMIT = 64;
+    private static final int VECTOR_BATCH_LIMIT = 4;
+
     public void drainKeywords() throws SQLException, IOException {
         Handle handle = family(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE);
-        List<SearchStore.Work> jobs = store.pending(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, 64);
-        if (!handle.epoch().equals(store.epoch())) return;
-        List<IndexFamily.Entry> entries = new ArrayList<>();
-        for (SearchStore.Work job : jobs) if (store.current(handle.epoch(), job)) {
-            if (!handle.index().contains(job.id(), job.hash())) entries.add(new IndexFamily.Entry(job, null));
-            else store.completed(handle.epoch(), SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, job);
-        }
-        if (!entries.isEmpty()) {
-            try {
-                handle.index().apply(entries);
-                for (IndexFamily.Entry entry : entries)
-                    store.completed(handle.epoch(), SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, entry.work());
-            } catch (IOException | IllegalArgumentException batchFailure) {
-                // Isolate a malformed note without losing the rest of a committed sync batch.
-                for (IndexFamily.Entry entry : entries) try {
-                    handle.index().apply(List.of(entry));
-                    store.completed(handle.epoch(), SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, entry.work());
-                } catch (IOException | IllegalArgumentException e) {
-                    store.failed(handle.epoch(), SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, entry.work(), safeError(e));
-                }
+        drainKeywords(handle);
+    }
+
+    private int drainKeywords(Handle handle) throws SQLException, IOException {
+        List<SearchStore.Work> jobs = store.pending(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, KEYWORD_BATCH_LIMIT);
+        if (!jobs.isEmpty()) {
+            if (!handle.epoch().equals(store.epoch())) return 0;
+            List<IndexFamily.Entry> entries = new ArrayList<>();
+            for (SearchStore.Work job : jobs) if (store.current(handle.epoch(), job)) {
+                if (!handle.index().contains(job.id(), job.hash())) entries.add(new IndexFamily.Entry(job, null));
+                else store.completed(handle.epoch(), SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, job);
             }
-            cleanupRetiredEpochs();
+            if (!entries.isEmpty()) {
+                try {
+                    handle.index().apply(entries);
+                    for (IndexFamily.Entry entry : entries)
+                        store.completed(handle.epoch(), SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, entry.work());
+                } catch (IOException | IllegalArgumentException batchFailure) {
+                    // Isolate a malformed note without losing the rest of a committed sync batch.
+                    for (IndexFamily.Entry entry : entries) try {
+                        handle.index().apply(List.of(entry));
+                        store.completed(handle.epoch(), SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, entry.work());
+                    } catch (IOException | IllegalArgumentException e) {
+                        store.failed(handle.epoch(), SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE, entry.work(), safeError(e));
+                    }
+                }
+                cleanupRetiredEpochs();
+            }
         } else if (cleanupPending && building.isEmpty() && System.nanoTime() >= nextCleanupRetryNanos) {
             cleanupRetiredEpochs();
         }
+        return jobs.size();
+    }
+
+    public KeywordMaintenance maintainKeywords(EmbeddingConfig config) throws SQLException, IOException {
+        Handle handle = family(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE);
+        int drained = drainKeywords(handle);
+        Status snapshot = statusForCurrentEpoch(handle, config);
+        long nextDelay = -1L;
+        if (drained >= KEYWORD_BATCH_LIMIT) {
+            nextDelay = 0L;
+        } else if (snapshot.keywords().pending() > snapshot.keywords().failed()) {
+            Long retryAt = store.nextRetryAt(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE);
+            if (retryAt != null) {
+                nextDelay = Math.max(50L, retryAt - System.currentTimeMillis());
+            }
+        }
+        if (cleanupPending && building.isEmpty()) {
+            long cleanupDelay = Math.max(50L, java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                    Math.max(0L, nextCleanupRetryNanos - System.nanoTime())));
+            nextDelay = nextDelay < 0 ? cleanupDelay : Math.min(nextDelay, cleanupDelay);
+        }
+        return new KeywordMaintenance(snapshot, nextDelay);
     }
 
     private void writeVector(Handle handle, EmbeddingConfig config, SearchStore.Work job) throws SQLException, IOException {
@@ -129,22 +164,47 @@ public final class LocalSearchEngine implements AutoCloseable {
     }
 
     public void drainVectors(EmbeddingConfig config) throws SQLException, IOException {
-        if (!config.usable() || !desired.usable()) return;
-        drainVectorProfile(config);
-        EmbeddingConfig previous = activeVector;
-        if (previous != null && !previous.profile().equals(config.profile()) && desired.usable()) drainVectorProfile(previous);
+        maintainVectors(config);
     }
 
-    private void drainVectorProfile(EmbeddingConfig config) throws SQLException, IOException {
+    public VectorMaintenance maintainVectors(EmbeddingConfig config) throws SQLException, IOException {
+        if (!config.usable() || !desired.usable()) return new VectorMaintenance(false, -1L);
+        int primaryDrained = drainVectorProfile(config);
+        int previousDrained = 0;
+        EmbeddingConfig previous = activeVector;
+        boolean drainPrevious = previous != null && !previous.profile().equals(config.profile()) && desired.usable();
+        if (drainPrevious) previousDrained = drainVectorProfile(previous);
+        boolean changed = primaryDrained > 0 || previousDrained > 0;
+        long nextDelay = -1L;
+        if (primaryDrained >= VECTOR_BATCH_LIMIT || previousDrained >= VECTOR_BATCH_LIMIT) {
+            nextDelay = 0L;
+        } else {
+            Long retryAt = store.nextRetryAt(SearchStore.VECTOR, config.profile());
+            if (drainPrevious) {
+                Long prevRetryAt = store.nextRetryAt(SearchStore.VECTOR, previous.profile());
+                if (prevRetryAt != null && (retryAt == null || prevRetryAt < retryAt)) retryAt = prevRetryAt;
+            }
+            if (retryAt != null) {
+                nextDelay = Math.max(50L, retryAt - System.currentTimeMillis());
+            }
+        }
+        return new VectorMaintenance(changed, nextDelay);
+    }
+
+    private int drainVectorProfile(EmbeddingConfig config) throws SQLException, IOException {
         Handle handle = family(SearchStore.VECTOR, config.profile());
-        for (SearchStore.Work job : store.pending(SearchStore.VECTOR, config.profile(), 4)) {
-            if (!allowed(config) || !store.current(handle.epoch(), job)) return;
+        List<SearchStore.Work> jobs = store.pending(SearchStore.VECTOR, config.profile(), VECTOR_BATCH_LIMIT);
+        int processed = 0;
+        for (SearchStore.Work job : jobs) {
+            if (!allowed(config) || !store.current(handle.epoch(), job)) return processed;
+            processed++;
             try {
                 writeVector(handle, config, job);
             } catch (IOException | IllegalArgumentException e) {
                 store.failed(handle.epoch(), SearchStore.VECTOR, config.profile(), job, safeError(e));
             }
         }
+        return processed;
     }
 
     private boolean allowed(EmbeddingConfig config) {
@@ -377,9 +437,13 @@ public final class LocalSearchEngine implements AutoCloseable {
 
     public Status status(EmbeddingConfig config) throws SQLException, IOException {
         Handle keywords = family(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE);
+        return statusForCurrentEpoch(keywords, config);
+    }
+
+    private Status statusForCurrentEpoch(Handle keywords, EmbeddingConfig config) throws SQLException, IOException {
         int[] kw = store.pendingCounts(SearchStore.KEYWORD, SearchStore.KEYWORD_PROFILE);
         int[] vec = config.configured() ? store.pendingCounts(SearchStore.VECTOR, config.profile()) : new int[]{0, 0};
-        IndexFamily vector = config.usable() ? family(SearchStore.VECTOR, config.profile()).index() : null;
+        IndexFamily vector = config.usable() ? familyForCurrentEpoch(SearchStore.VECTOR, config.profile()).index() : null;
         return new Status(layer(keywords.index(), kw), layer(vector, vec));
     }
 
@@ -398,7 +462,10 @@ public final class LocalSearchEngine implements AutoCloseable {
         try { for (Handle handle : families.values()) handle.index().close(); }
         finally {
             try { embeddings.close(); }
-            finally { store.close(); }
+            finally {
+                try { store.close(); }
+                finally { JiebaRuntime.SHARED.unloadIfIdle(); }
+            }
         }
     }
 
@@ -407,4 +474,6 @@ public final class LocalSearchEngine implements AutoCloseable {
     /** Base is the fixed historical snapshot; Delta is everything indexed since it was built. */
     public record Layer(int base, int delta, int pending, int failed, boolean built) { }
     public record Status(Layer keywords, Layer vectors) { }
+    public record KeywordMaintenance(Status status, long nextDelayMillis) { }
+    public record VectorMaintenance(boolean changed, long nextDelayMillis) { }
 }

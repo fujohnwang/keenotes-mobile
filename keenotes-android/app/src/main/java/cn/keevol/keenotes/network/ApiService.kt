@@ -9,17 +9,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 data class PreparedNote(
     val content: String,
@@ -43,31 +38,12 @@ class ApiService(
     private val client: OkHttpClient = createClient()
 
     private fun createClient(): OkHttpClient {
-        return try {
-            // Trust all certificates (for development)
-            val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-            })
-
-            val sslContext = SSLContext.getInstance("TLS")
-            sslContext.init(null, trustAll, SecureRandom())
-
-            OkHttpClient.Builder()
-                .connectTimeout(30, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .writeTimeout(30, TimeUnit.SECONDS)
-                .sslSocketFactory(sslContext.socketFactory, trustAll[0] as X509TrustManager)
-                .hostnameVerifier { _, _ -> true }
-                .build()
-        } catch (e: Exception) {
-            OkHttpClient.Builder()
-                .connectTimeout(30, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .writeTimeout(30, TimeUnit.SECONDS)
-                .build()
-        }
+        return OkHttpClient.Builder()
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .followSslRedirects(false)
+            .build()
     }
 
     data class PostResult(
@@ -144,22 +120,23 @@ class ApiService(
                 .post(requestBody)
                 .build()
 
-            val response = client.newCall(request).execute()
-            val responseBody = response.body?.string()
+            client.newCall(request).execute().use { response ->
+                val responseBody = response.body?.string()
 
-            if (response.isSuccessful && responseBody != null) {
-                val noteId = parseNoteId(responseBody)
-                PostResult(
-                    success = true,
-                    message = "Note saved successfully",
-                    noteId = noteId,
-                    echoContent = note.content
-                )
-            } else {
-                PostResult(
-                    success = false,
-                    message = "Server error: ${response.code} ${response.message}"
-                )
+                if (response.isSuccessful && responseBody != null) {
+                    val noteId = parseNoteId(responseBody)
+                    PostResult(
+                        success = true,
+                        message = "Note saved successfully",
+                        noteId = noteId,
+                        echoContent = note.content
+                    )
+                } else {
+                    PostResult(
+                        success = false,
+                        message = "Server error: ${response.code} ${response.message}"
+                    )
+                }
             }
         } catch (e: Exception) {
             PostResult(

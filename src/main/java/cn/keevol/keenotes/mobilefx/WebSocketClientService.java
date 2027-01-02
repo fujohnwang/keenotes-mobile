@@ -77,39 +77,37 @@ public class WebSocketClientService {
         // 不在构造函数中初始化OkHttp，延迟到第一次连接时
     }
 
+    static OkHttpClient createDefaultHttpClient() {
+        return new OkHttpClient.Builder()
+                .proxySelector(new java.net.ProxySelector() {
+                    @Override
+                    public java.util.List<java.net.Proxy> select(java.net.URI uri) {
+                        return java.util.Collections.singletonList(java.net.Proxy.NO_PROXY);
+                    }
+                    @Override
+                    public void connectFailed(java.net.URI uri, java.net.SocketAddress sa, java.io.IOException ioe) {}
+                })
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .writeTimeout(5, TimeUnit.SECONDS)
+                .pingInterval(HEARTBEAT_INTERVAL_SEC, TimeUnit.SECONDS)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .connectionPool(new ConnectionPool(0, 5, TimeUnit.SECONDS))
+                .build();
+    }
+
     /**
      * 延迟初始化OkHttp - 只在第一次连接时调用
      */
-    private void ensureInitialized(boolean ssl) {
+    private void ensureInitialized() {
         synchronized (connectionLock) {
             if (isInitialized.get() || isShuttingDown.get()) {
                 return;
             }
 
             logger.info("Initializing OkHttp...");
-
-            OkHttpClient.Builder builder = new OkHttpClient.Builder()
-                    .proxySelector(new java.net.ProxySelector() {
-                        @Override
-                        public java.util.List<java.net.Proxy> select(java.net.URI uri) {
-                            return java.util.Collections.singletonList(java.net.Proxy.NO_PROXY);
-                        }
-                        @Override
-                        public void connectFailed(java.net.URI uri, java.net.SocketAddress sa, java.io.IOException ioe) {}
-                    })
-                    .connectTimeout(3, TimeUnit.SECONDS)
-                    .readTimeout(5, TimeUnit.SECONDS)
-                    .writeTimeout(5, TimeUnit.SECONDS)
-                    .pingInterval(HEARTBEAT_INTERVAL_SEC, TimeUnit.SECONDS)
-                    .retryOnConnectionFailure(false)
-                    .connectionPool(new ConnectionPool(0, 5, TimeUnit.SECONDS));
-
-            if (ssl) {
-                // 保留现有 endpoint 兼容行为；证书策略不属于本轮连接生命周期改造。
-                builder.hostnameVerifier((hostname, session) -> true);
-            }
-
-            this.httpClient = builder.build();
+            this.httpClient = createDefaultHttpClient();
             isInitialized.set(true);
             logger.info("OkHttp initialized with protocol heartbeat interval="
                     + HEARTBEAT_INTERVAL_SEC + "s");
@@ -185,7 +183,7 @@ public class WebSocketClientService {
         }
 
         // 延迟初始化OkHttp
-        ensureInitialized(ssl);
+        ensureInitialized();
 
         if (!isConnectionAttemptCurrent(generation)) {
             failConnectionAttempt(generation);

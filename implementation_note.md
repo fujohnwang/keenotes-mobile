@@ -384,3 +384,21 @@
 - JavaFX 25.0.2 对照同样滞留（注入组 +101 批，空闲组 +1 批）。JDK 27 全量 Maven 62/62 通过，含 10 万笔记容量测试。JDK 25 另跑桌面 54/54 通过。
 - 桌面端字体选择器复用每行的名称和预览标签，仅预览绑定候选字体，避免全局 CSS 覆盖。缺失字形由 JavaFX 回退，部分字体的中文可能看起来相同。
 - 桌面版 Application font 沿用原笔记卡片字体配置，已有选择会应用到全界面。Scene 样式统一设置字体族，输入框按实际字体测高，字体名称、候选预览和 AI 等宽配置保留各自字体。
+
+## JavaFX 桌面端 1.2 GB 内存复查与优化（2027-01-02）
+
+- 现场实测（v1.8.17，phys_footprint 1.2 GB / 峰值 1.8 GB）证实：`JNI_LOCAL` 滞留的 `Color`/`Color[]` 仅占 ~0.85 MB（0.07%），真正大头是 `Untagged` 565 MB（Jieba 词典常驻 ~100 MB + G1 committed 480–505 MB 不主动归还）和 `IOAccelerator` 361 MB（104 个 `PPSDrawable`/`MTLRTTexture` 离屏阴影纹理 + Prism 默认 512m VRAM 池）。
+- 打包参数统一追加 `-Xms64m -XX:G1PeriodicGCInterval=60000 -XX:MinHeapFreeRatio=15 -XX:MaxHeapFreeRatio=30 -Dprism.maxvram=128m`（保留 `-Xmx512m` 兜底全量重建）；CSS 去掉 `.note-card` 及大面积输入/导入容器的 `dropshadow`，保留按钮 hover 与右键菜单阴影。代价是卡片和大输入框视觉层次改由边框和底色承载。
+- `LocalSearchService` 移除 1s/2s 死循环 SQLite 轮询，改为由 `LocalCacheService` 提交写入/清空及配置/重建/重试/设置页打开事件驱动唤醒，有待重试任务按 `retry_at` 精确调度，空闲期降为 0 SQL/秒；合并单次维护中的重复 `epoch` 查询。代价是绕过 `LocalCacheService` 直接外部改库不会自动被定时发现。
+- 新增 `JiebaRuntime` 用 parent-last 子 `ClassLoader` 隔离 `com.huaban.analysis.jieba.*`，空闲 60s 后释放强引用使 ~100 MB 词典可被 GC 回收（不改分词结果、兼容现有 Lucene 索引、无需 `--add-opens`）。代价是空闲超过 60s 后首次关键词分词/搜索在后台多 ~200–300 ms 词典重载时间，SQL 精确命中不受影响。
+- 验证：JDK 25 下 `mvn -o test`（40 项非 opt-in 用例全过，含 `JiebaRuntimeTest` 弱引用验证 ClassLoader 完整 GC 回收与 `LocalSearchEngineTest` 22 项）及 `SearchFxTest`（13/13）全部通过；未提交 Git。
+
+## 三端同步客户端 TLS 证书校验安全修复（2027-01-02）
+
+- 背景：白帽子报告 v1.8.17 Desktop/Android/iOS 同步客户端跳过 TLS 证书链与主机名校验，导致 MITM 可截获 `Authorization: Bearer` token 并读写/注入笔记。
+- 权衡与策略：三端统一改用系统默认严格 TLS 证书链与主机名校验，不再支持未信任的自签名 HTTPS 证书（自托管 HTTPS 需使用公共 CA 或安装进系统信任库的自建 CA）；保留 Android `usesCleartextTraffic="true"` 与 iOS `NSAllowsArbitraryLoads=true` 以兼容局域网自托管明文 `http`/`ws`，但为所有同步客户端禁用 HTTPS/WSS→HTTP/WS 降级重定向。
+- 改动：
+  - Desktop：`ApiServiceV2` 与 `WebSocketClientService` 移除空 `X509TrustManager` 与恒真 `hostnameVerifier`，启用 `followSslRedirects(false)`；新增 `SyncTlsSecurityTest` 验证自签证书拒绝、错域名证书拒绝、HTTPS→HTTP 降级阻断及不泄漏 Bearer token。
+  - Android：`ApiService.kt` 与 `WebSocketService.kt` 移除空 `X509TrustManager` 与恒真 `hostnameVerifier`，启用 `followSslRedirects(false)`，并为 REST 响应补全 `.use` 资源关闭（按 `keenotes-android/AGENTS.md` 未在本地跑 Gradle，仅静态核查）。
+  - iOS：`ApiService.swift` 删除 `TrustAllDelegate` 并在 `deinit` 释放自建 `URLSession`；`WebSocketService.swift` 移除 `didReceive challenge` 覆写、补全 `didCompleteWithError` 避免 TLS 握手失败卡在 `.connecting`、修复 `wss://`/大写 `HTTPS://` 误降级为 `ws://`；两端通过 `SyncRedirectDelegate` 阻断 HTTPS/WSS 降级重定向；在 `ProvisioningBoundaryTests.swift` 增补 TLS/重定向用例。
+- 验证：Desktop `mvn -o test` 全量 45 项非 opt-in 用例全过（含 `SyncTlsSecurityTest` 5/5）；iOS 本机无可用模拟器（未下载），通过 `xcodebuild -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build-for-testing` 编译通过主工程及测试 target，运行时 TLS 测试待有模拟器或真机时执行 `validate-iap.sh` 验收；未提交 Git。

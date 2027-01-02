@@ -138,4 +138,81 @@ final class ProvisioningBoundaryTests: XCTestCase {
         XCTAssertEqual(queued.count, 1)
         XCTAssertEqual(queued.first?.requestId, prepared.requestId)
     }
+
+    func testSyncClientsUseSystemTrustWithoutAuthChallengeOverride() throws {
+        let storage = FaultInjectingKeychain()
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settings = SettingsService(defaults: defaults, storage: storage)
+        let crypto = CryptoService(passwordProvider: { settings.encryptionPassword })
+        let db = DatabaseService(); try db.initialize(path: ":memory:")
+        let api = ApiService(settingsService: settings, cryptoService: crypto)
+        let ws = WebSocketService(settingsService: settings, cryptoService: crypto, databaseService: db)
+
+        let challengeSelector = #selector(URLSessionDelegate.urlSession(_:didReceive:completionHandler:))
+        XCTAssertFalse(api.session.delegate?.responds(to: challengeSelector) ?? false,
+                       "ApiService must not bypass system TLS validation")
+        XCTAssertFalse(ws.session.delegate?.responds(to: challengeSelector) ?? false,
+                       "WebSocketService must not bypass system TLS validation")
+    }
+
+    func testSyncRedirectDelegateBlocksHttpsDowngrade() {
+        XCTAssertFalse(SyncRedirectDelegate.shouldAllowRedirect(
+            from: URL(string: "https://kns.afoo.me/notes"),
+            to: URL(string: "http://kns.afoo.me/notes")
+        ))
+        XCTAssertFalse(SyncRedirectDelegate.shouldAllowRedirect(
+            from: URL(string: "wss://kns.afoo.me/ws"),
+            to: URL(string: "ws://kns.afoo.me/ws")
+        ))
+        XCTAssertTrue(SyncRedirectDelegate.shouldAllowRedirect(
+            from: URL(string: "https://kns.afoo.me/notes"),
+            to: URL(string: "https://kns.afoo.me/v2/notes")
+        ))
+        XCTAssertTrue(SyncRedirectDelegate.shouldAllowRedirect(
+            from: URL(string: "http://192.168.1.2:8080/notes"),
+            to: URL(string: "https://192.168.1.2/notes")
+        ))
+    }
+
+    func testSyncApiAndWebSocketRejectSelfSignedHTTPSFixture() async throws {
+        let port = ProcessInfo.processInfo.environment["KEENOTES_TLS_FIXTURE_PORT"] ?? "18443"
+        let storage = FaultInjectingKeychain()
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let settings = SettingsService(defaults: defaults, storage: storage)
+        let db = DatabaseService(); try db.initialize(path: ":memory:")
+        let coordinator = ConnectionConfigurationCoordinator(settings: settings, database: db, disconnect: {}, connect: {})
+        try await coordinator.recover()
+        try await coordinator.apply(
+            ConnectionConfiguration(endpoint: "https://127.0.0.1:\(port)", token: "DUMMY-TOKEN", pin: "PIN"),
+            source: .general
+        )
+        let crypto = CryptoService(passwordProvider: { settings.encryptionPassword })
+        let api = ApiService(settingsService: settings, cryptoService: crypto)
+        let ws = WebSocketService(settingsService: settings, cryptoService: crypto, databaseService: db)
+
+        // Verify raw ApiService URLSession refuses self-signed certificate with a TLS trust error.
+        let req = URLRequest(url: URL(string: "https://127.0.0.1:\(port)/notes")!)
+        do {
+            _ = try await api.session.data(for: req)
+            XCTFail("ApiService must reject self-signed certificate")
+        } catch let error as URLError {
+            XCTAssertTrue([.serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+                           .serverCertificateHasBadDate, .secureConnectionFailed].contains(error.code),
+                          "Expected TLS trust failure, got \(error.code)")
+        }
+
+        // Verify ApiService.postNote fails safely on self-signed endpoint.
+        let result = await api.postNote(content: "should not send")
+        XCTAssertFalse(result.success)
+        XCTAssertTrue(result.networkError)
+
+        // Verify WebSocketService refuses self-signed wss endpoint and returns to disconnected.
+        ws.connect()
+        for _ in 0..<40 {
+            if ws.connectionState == .disconnected { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(ws.connectionState, .disconnected,
+                       "WebSocketService must fail TLS handshake and disconnect instead of connecting or hanging")
+    }
 }

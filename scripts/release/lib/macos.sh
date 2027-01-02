@@ -94,7 +94,12 @@ EOF
     --icon "${REPO_ROOT}/src/main/resources/icons/keenotes.icns" \
     --mac-package-identifier "cn.keevol.keenotes" \
     --mac-package-name "KeeNotes" \
+    --java-options "-Xms64m" \
     --java-options "-Xmx512m" \
+    --java-options "-XX:G1PeriodicGCInterval=60000" \
+    --java-options "-XX:MinHeapFreeRatio=15" \
+    --java-options "-XX:MaxHeapFreeRatio=30" \
+    --java-options "-Dprism.maxvram=128m" \
     --java-options "-Xdock:name=KeeNotes" \
     --java-options '-Dorg.sqlite.lib.path=$APPDIR/../Frameworks' \
     --dest "$DIST_DIR"
@@ -262,7 +267,12 @@ macos_build_unsigned_dmg() {
     --icon "${REPO_ROOT}/src/main/resources/icons/keenotes.icns" \
     --mac-package-identifier "cn.keevol.keenotes" \
     --mac-package-name "KeeNotes" \
+    --java-options "-Xms64m" \
     --java-options "-Xmx512m" \
+    --java-options "-XX:G1PeriodicGCInterval=60000" \
+    --java-options "-XX:MinHeapFreeRatio=15" \
+    --java-options "-XX:MaxHeapFreeRatio=30" \
+    --java-options "-Dprism.maxvram=128m" \
     --java-options "-Xdock:name=KeeNotes" \
     --dest "$DIST_DIR"
 

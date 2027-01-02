@@ -32,6 +32,9 @@ public final class LocalSearchService implements AutoCloseable {
     private final Object vectorMaintainLock = new Object();
     private final Object keywordErrorLock = new Object();
     private final Object vectorErrorLock = new Object();
+    private final MaintenanceLane keywordLane = new MaintenanceLane(false);
+    private final MaintenanceLane vectorLane = new MaintenanceLane(true);
+    private final Runnable searchDataListener = this::requestMaintenance;
     private final ReadOnlyObjectWrapper<LocalSearchEngine.Status> status = new ReadOnlyObjectWrapper<>();
     private final ReadOnlyStringWrapper keywordError = new ReadOnlyStringWrapper("");
     private final ReadOnlyStringWrapper vectorError = new ReadOnlyStringWrapper("");
@@ -62,35 +65,161 @@ public final class LocalSearchService implements AutoCloseable {
                 }
             } catch (Exception e) { throw new CompletionException(e); }
         }, workers);
-        workers.scheduleWithFixedDelay(() -> maintain(false), 0, 1000, TimeUnit.MILLISECONDS);
-        workers.scheduleWithFixedDelay(() -> maintain(true), 0, 2000, TimeUnit.MILLISECONDS);
+        cache.addSearchDataListener(searchDataListener);
+        ready.whenComplete((engine, failure) -> {
+            if (failure == null && !closed.get()) requestMaintenance();
+        });
+    }
+
+    public void requestMaintenance() {
+        if (closed.get()) return;
+        keywordLane.requestNow();
+        if (config.usable()) vectorLane.requestNow();
+    }
+
+    public void refreshStatus() {
+        if (closed.get()) return;
+        keywordLane.requestNow();
     }
 
     private static ThreadFactory factory(String name) {
         return runnable -> { Thread thread = new Thread(runnable, name); thread.setDaemon(true); return thread; };
     }
 
-    private void maintain(boolean vector) {
-        if (closed.get() || !ready.isDone()) return;
+    private long maintain(boolean vector) {
+        if (closed.get() || !ready.isDone() || ready.isCompletedExceptionally()) return -1L;
         ReadOnlyStringWrapper error = vector ? vectorError : keywordError;
         Object lock = vector ? vectorMaintainLock : keywordMaintainLock;
         synchronized (lock) {
-            if (closed.get() || !ready.isDone()) return;
+            if (closed.get() || !ready.isDone() || ready.isCompletedExceptionally()) return -1L;
             try {
                 LocalSearchEngine engine = ready.join();
-                if (vector) engine.drainVectors(config);
-                else {
-                    engine.drainKeywords();
-                    LocalSearchEngine.Status snapshot = engine.status(config);
+                long nextDelayMillis;
+                if (vector) {
+                    LocalSearchEngine.VectorMaintenance outcome = engine.maintainVectors(config);
+                    if (outcome.changed()) keywordLane.requestNow();
+                    nextDelayMillis = outcome.nextDelayMillis();
+                } else {
+                    LocalSearchEngine.KeywordMaintenance outcome = engine.maintainKeywords(config);
+                    LocalSearchEngine.Status snapshot = outcome.status();
                     if (!Objects.equals(snapshot, lastStatus)) {
                         lastStatus = snapshot;
                         ui(() -> status.set(snapshot));
                     }
+                    nextDelayMillis = outcome.nextDelayMillis();
                 }
                 updateError(vector, error, "");
+                return nextDelayMillis;
             } catch (Exception e) {
                 updateError(vector, error, "Search indexing: " + message(e));
+                return 5000L;
             }
+        }
+    }
+
+    private final class MaintenanceLane {
+        private final boolean vector;
+        private boolean running;
+        private boolean rerunRequested;
+        private boolean submittedImmediate;
+        private long pendingDelayMillis = -1L;
+        private ScheduledFuture<?> scheduled;
+        private long scheduledTargetNanos;
+
+        MaintenanceLane(boolean vector) {
+            this.vector = vector;
+        }
+
+        synchronized void requestNow() {
+            if (closed.get()) return;
+            if (running) {
+                rerunRequested = true;
+                return;
+            }
+            if (submittedImmediate) return;
+            if (scheduled != null) {
+                scheduled.cancel(false);
+                scheduled = null;
+            }
+            submittedImmediate = true;
+            try {
+                workers.execute(this::run);
+            } catch (RejectedExecutionException ignored) {
+                submittedImmediate = false;
+            }
+        }
+
+        synchronized void scheduleAfter(long delayMillis) {
+            if (closed.get() || delayMillis < 0) return;
+            if (delayMillis == 0) {
+                requestNow();
+                return;
+            }
+            if (submittedImmediate) return;
+            if (running) {
+                pendingDelayMillis = minDelay(pendingDelayMillis, delayMillis);
+                return;
+            }
+            long targetNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delayMillis);
+            if (scheduled != null && !scheduled.isDone() && scheduledTargetNanos <= targetNanos) {
+                return;
+            }
+            if (scheduled != null) scheduled.cancel(false);
+            scheduledTargetNanos = targetNanos;
+            try {
+                scheduled = workers.schedule(this::run, delayMillis, TimeUnit.MILLISECONDS);
+            } catch (RejectedExecutionException ignored) {
+                scheduled = null;
+            }
+        }
+
+        private void run() {
+            synchronized (this) {
+                submittedImmediate = false;
+                scheduled = null;
+                if (closed.get() || !ready.isDone() || ready.isCompletedExceptionally()) return;
+                if (running) {
+                    rerunRequested = true;
+                    return;
+                }
+                running = true;
+            }
+            long nextDelayMillis = -1L;
+            try {
+                nextDelayMillis = maintain(vector);
+            } finally {
+                synchronized (this) {
+                    running = false;
+                    if (!closed.get()) {
+                        boolean rerun = rerunRequested;
+                        rerunRequested = false;
+                        long deferred = pendingDelayMillis;
+                        pendingDelayMillis = -1L;
+                        if (rerun) {
+                            requestNow();
+                        } else {
+                            long effective = minDelay(nextDelayMillis, deferred);
+                            if (effective >= 0L) scheduleAfter(effective);
+                        }
+                    }
+                }
+            }
+        }
+
+        synchronized void cancel() {
+            rerunRequested = false;
+            submittedImmediate = false;
+            pendingDelayMillis = -1L;
+            if (scheduled != null) {
+                scheduled.cancel(false);
+                scheduled = null;
+            }
+        }
+
+        private static long minDelay(long a, long b) {
+            if (a < 0) return b;
+            if (b < 0) return a;
+            return Math.min(a, b);
         }
     }
 
@@ -150,6 +279,7 @@ public final class LocalSearchService implements AutoCloseable {
                 ready.get().configure(next);
                 EmbeddingModelCatalog saved = settings.getEmbeddingModelCatalog();
                 ui(() -> modelCatalog.set(saved));
+                requestMaintenance();
                 return null;
             }
         };
@@ -168,6 +298,7 @@ public final class LocalSearchService implements AutoCloseable {
                 settings.save();
                 ready.get().configure(next);
                 ui(() -> modelCatalog.set(catalog));
+                requestMaintenance();
                 return null;
             }
         };
@@ -233,11 +364,12 @@ public final class LocalSearchService implements AutoCloseable {
             }
         };
         text.bind(task.messageProperty());
-        task.setOnSucceeded(e -> { text.unbind(); text.set("Completed"); busy.set(false); });
+        task.setOnSucceeded(e -> { text.unbind(); text.set("Completed"); busy.set(false); requestMaintenance(); });
         task.setOnFailed(e -> {
             text.unbind();
             text.set(task.getException() instanceof CancellationException ? "Cancelled; rebuild again to resume" : "Failed: " + message(task.getException()) + ". Rebuild to retry.");
             busy.set(false);
+            requestMaintenance();
         });
         builders.execute(task);
     }
@@ -250,8 +382,14 @@ public final class LocalSearchService implements AutoCloseable {
         ReadOnlyStringWrapper error = vector ? vectorError : keywordError;
         workers.execute(() -> {
             try {
-                if (vector) ready.get().retryVectorFailures();
-                else ready.get().retryKeywordFailures();
+                if (vector) {
+                    ready.get().retryVectorFailures();
+                    vectorLane.requestNow();
+                    keywordLane.requestNow();
+                } else {
+                    ready.get().retryKeywordFailures();
+                    keywordLane.requestNow();
+                }
             }
             catch (Exception e) { updateError(vector, error, message(e)); }
         });
@@ -275,6 +413,8 @@ public final class LocalSearchService implements AutoCloseable {
 
     @Override public void close() {
         if (!closed.compareAndSet(false, true)) return;
+        cache.removeSearchDataListener(searchDataListener);
+        keywordLane.cancel(); vectorLane.cancel();
         cancelKeywordRebuild(); cancelVectorRebuild(); client.close(); probes.forEach(OpenAiEmbeddingClient::close);
         workers.shutdown(); queries.shutdown(); builders.shutdown(); controls.shutdown();
         // Never close Lucene readers underneath a running query or block the FX thread on HTTP/IO.

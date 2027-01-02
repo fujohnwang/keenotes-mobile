@@ -27,7 +27,12 @@ linux_release() {
     --app-version "$app_version" \
     --vendor "$VENDOR" \
     --icon "${REPO_ROOT}/src/main/resources/icons/icon-512.png" \
+    --java-options "-Xms64m" \
     --java-options "-Xmx512m" \
+    --java-options "-XX:G1PeriodicGCInterval=60000" \
+    --java-options "-XX:MinHeapFreeRatio=15" \
+    --java-options "-XX:MaxHeapFreeRatio=30" \
+    --java-options "-Dprism.maxvram=128m" \
     --linux-shortcut \
     --dest "$DIST_DIR"
 
@@ -41,7 +46,12 @@ linux_release() {
     --app-version "$app_version" \
     --vendor "$VENDOR" \
     --icon "${REPO_ROOT}/src/main/resources/icons/icon-512.png" \
+    --java-options "-Xms64m" \
     --java-options "-Xmx512m" \
+    --java-options "-XX:G1PeriodicGCInterval=60000" \
+    --java-options "-XX:MinHeapFreeRatio=15" \
+    --java-options "-XX:MaxHeapFreeRatio=30" \
+    --java-options "-Dprism.maxvram=128m" \
     --linux-shortcut \
     --dest "$DIST_DIR"
 

@@ -15,15 +15,10 @@ import okhttp3.*
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 /**
  * WebSocket service for real-time sync
@@ -77,33 +72,13 @@ class WebSocketService(
     private var receivedBatches = 0
     
     private fun createClient(): OkHttpClient {
-        return try {
-            // Trust all certificates (for development)
-            val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-            })
-            
-            val sslContext = SSLContext.getInstance("TLS")
-            sslContext.init(null, trustAll, SecureRandom())
-            
-            OkHttpClient.Builder()
-                .connectTimeout(3, TimeUnit.SECONDS)
-                .readTimeout(5, TimeUnit.SECONDS)
-                .writeTimeout(5, TimeUnit.SECONDS)
-                .sslSocketFactory(sslContext.socketFactory, trustAll[0] as X509TrustManager)
-                .hostnameVerifier { _, _ -> true }
-                .retryOnConnectionFailure(false)
-                .build()
-        } catch (e: Exception) {
-            Log.e(TAG, "SSL config failed", e)
-            OkHttpClient.Builder()
-                .connectTimeout(3, TimeUnit.SECONDS)
-                .readTimeout(5, TimeUnit.SECONDS)
-                .writeTimeout(5, TimeUnit.SECONDS)
-                .build()
-        }
+        return OkHttpClient.Builder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .build()
     }
     
     private var isConnecting = false

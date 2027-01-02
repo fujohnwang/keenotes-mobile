@@ -37,7 +37,6 @@
 
 .search-field:focused {
     -fx-border-color: -fx-primary;
-    -fx-effect: dropshadow(gaussian, -fx-accent-glow, 8, 0, 0, 0);
 }
 
 .clear-search-btn {
@@ -120,7 +119,6 @@
 
 .search-result-card.expanded {
     -fx-border-color: -fx-primary;
-    -fx-effect: dropshadow(gaussian, -fx-accent-glow, 8, 0, 0, 0);
 }
 
 .copy-button {
@@ -226,7 +224,6 @@
 
 .note-input:focused {
     -fx-border-color: -fx-primary;
-    -fx-effect: dropshadow(gaussian, -fx-accent-glow, 12, 0, 0, 0);
 }
 
 .note-input .content {
@@ -243,7 +240,6 @@
 
 .input-field:focused {
     -fx-border-color: -fx-primary;
-    -fx-effect: dropshadow(gaussian, -fx-accent-glow, 8, 0, 0, 0);
 }
 
 .field-label {
@@ -283,7 +279,6 @@
 .note-card {
     -fx-background-color: -fx-surface-elevated;
     -fx-border-color: -fx-border;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.08), 4, 0, 0, 1);
 }
 
 .echo-title {
@@ -638,12 +633,10 @@
 .unified-input-container {
     -fx-background-color: -fx-surface-elevated;
     -fx-border-color: -fx-border;
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.06), 4, 0, 0, 1);
 }
 
 .unified-input-container:focused-within {
     -fx-border-color: -fx-primary;
-    -fx-effect: dropshadow(gaussian, -fx-accent-glow, 12, 0, 0, 0);
 }
 
 .unified-note-input {
@@ -799,13 +792,13 @@
     -fx-opacity: 0.2;
 }
 
-/* Import Section - Light theme needs stronger shadow */
+/* Import Section - Light theme */
 .import-title-header {
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.35), 16, 0.3, 0, 6);
+    -fx-border-color: -fx-border;
 }
 
 .import-section {
-    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.12), 8, 0, 0, 2);
+    -fx-border-color: -fx-border;
 }
 
 /* Pending Notes Banner */

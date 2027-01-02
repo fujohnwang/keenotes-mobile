@@ -63,6 +63,7 @@ final class SearchSettingsPane extends VBox {
         service.statusProperty().addListener(statusListener);
         service.modelCatalogProperty().addListener(catalogListener);
         showModels(catalog()); showStatus(service.statusProperty().get());
+        service.refreshStatus();
     }
 
     /** A top-level settings block: heading, rule, then the settings that belong to it. */

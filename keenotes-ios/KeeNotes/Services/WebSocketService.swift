@@ -13,7 +13,7 @@ final class WebSocketService: NSObject, ObservableObject {
     private let decoder = WebSocketMessageDecoder()
     private let databaseService: DatabaseService
     private var webSocketTask: URLSessionWebSocketTask?
-    private var session: URLSession!
+    private(set) var session: URLSession!
     private let clientId = UUID().uuidString
     private var epoch = UUID()
     private var lastSyncId: Int64 = -1
@@ -48,13 +48,15 @@ final class WebSocketService: NSObject, ObservableObject {
                 guard operation == epoch, settingsService.access.isReady, !Task.isCancelled else { return }
                 lastSyncId = cursor
                 guard var components = URLComponents(string: configuration.endpoint) else { throw ConfigurationError.invalidInput }
-                components.scheme = components.scheme == "https" ? "wss" : "ws"
+                let normalizedScheme = components.scheme?.lowercased()
+                let isSecure = normalizedScheme == "https" || normalizedScheme == "wss"
+                components.scheme = isSecure ? "wss" : "ws"
                 if components.path.isEmpty || components.path == "/" { components.path = "/ws" }
                 else if !components.path.hasSuffix("/ws") { components.path += "/ws" }
                 guard let url = components.url else { throw ConfigurationError.invalidInput }
                 var request = URLRequest(url: url)
                 request.setValue("Bearer \(configuration.token)", forHTTPHeaderField: "Authorization")
-                request.setValue("\(components.scheme == "wss" ? "https" : "http")://\(components.host ?? "")", forHTTPHeaderField: "Origin")
+                request.setValue("\(isSecure ? "https" : "http")://\(components.host ?? "")", forHTTPHeaderField: "Origin")
                 let socket = session.webSocketTask(with: request)
                 webSocketTask = socket
                 socket.resume()
@@ -186,17 +188,18 @@ extension WebSocketService: URLSessionWebSocketDelegate {
             self.scheduleReconnect()
         }
     }
-    nonisolated func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-                               completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        // Preserve existing self-hosted endpoint compatibility. IAP uses a separate,
-        // standard TLS-verifying URLSession and never uses this delegate.
-        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-           let trust = challenge.protectionSpace.serverTrust { completionHandler(.useCredential, URLCredential(trust: trust)) }
-        else { completionHandler(.performDefaultHandling, nil) }
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard error != nil else { return }
+        Task { @MainActor [weak self] in
+            guard let self, task === self.webSocketTask else { return }
+            self.disconnect()
+            self.scheduleReconnect()
+        }
     }
 }
 
 // URLSession retains its delegate. Keep the delegate's link back to the owner weak.
+// Deliberately does not implement didReceive challenge so system default TLS validation applies.
 private final class WebSocketDelegate: NSObject, URLSessionWebSocketDelegate {
     weak var owner: WebSocketService?
     init(owner: WebSocketService) { self.owner = owner }
@@ -206,9 +209,16 @@ private final class WebSocketDelegate: NSObject, URLSessionWebSocketDelegate {
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
         owner?.urlSession(session, webSocketTask: webSocketTask, didCloseWith: closeCode, reason: reason)
     }
-    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        if let owner { owner.urlSession(session, didReceive: challenge, completionHandler: completionHandler) }
-        else { completionHandler(.performDefaultHandling, nil) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        owner?.urlSession(session, task: task, didCompleteWithError: error)
+    }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        let sourceURL = response.url ?? task.originalRequest?.url
+        if SyncRedirectDelegate.shouldAllowRedirect(from: sourceURL, to: request.url) {
+            completionHandler(request)
+        } else {
+            completionHandler(nil)
+        }
     }
 }

@@ -123,7 +123,7 @@ protocol AppleProvisioning {
     func provision(_ transaction: StoreTransaction, intent: ProvisionIntent) async throws -> PurchasedCredentials
 }
 
-/// Deliberately separate from user-editable sync settings and TrustAllDelegate.
+/// Deliberately separate from user-editable sync settings and uses strict TLS with redirects rejected.
 /// Refuse redirects: signed transactions must only go to the configured URL.
 final class AppleProvisioningClient: AppleProvisioning {
     private let configuration: PurchaseConfiguration

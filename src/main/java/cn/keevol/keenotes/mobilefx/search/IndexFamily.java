@@ -18,7 +18,7 @@ import java.util.*;
 /** One keyword or vector family. The short monitor protects reader ownership and publication. */
 final class IndexFamily implements AutoCloseable {
     private final Analyzer analyzer = new JiebaAnalyzer();
-    private final Analyzer queryAnalyzer = new JiebaAnalyzer(com.huaban.analysis.jieba.JiebaSegmenter.SegMode.SEARCH);
+    private final Analyzer queryAnalyzer = new JiebaAnalyzer(JiebaAnalyzer.Mode.SEARCH);
     private Directory deltaDirectory;
     private IndexWriter deltaWriter;
     private DirectoryReader deltaReader;

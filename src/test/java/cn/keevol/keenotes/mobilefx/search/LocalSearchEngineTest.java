@@ -518,4 +518,49 @@ public class LocalSearchEngineTest {
             assertEquals(build.id(), store.meta("base.keyword." + SearchStore.KEYWORD_PROFILE));
         }
     }
+
+    @Test public void maintenanceReturnsIdleImmediateAndRetryDelays() throws Exception {
+        Path db = database();
+        EmbeddingConfig failingConfig = new EmbeddingConfig(true, "https://example.test/v1", "embed-retry", "k", "", "");
+        EmbeddingClient alwaysFailing = new EmbeddingClient() {
+            @Override public List<float[]> embedDocuments(EmbeddingConfig config, List<String> texts) throws java.io.IOException {
+                throw new java.io.IOException("simulated transient failure");
+            }
+            @Override public float[] embedQuery(EmbeddingConfig config, String query) {
+                return new float[]{1f, 0f};
+            }
+            @Override public void close() { }
+        };
+        try (LocalSearchEngine engine = new LocalSearchEngine(db, alwaysFailing)) {
+            LocalSearchEngine.KeywordMaintenance idle = engine.maintainKeywords(EmbeddingConfig.disabled());
+            assertEquals(-1L, idle.nextDelayMillis());
+            assertEquals(0, idle.status().keywords().pending());
+
+            for (long i = 1; i <= 70; i++) {
+                sync(db, i, "batch note " + i, true);
+            }
+            LocalSearchEngine.KeywordMaintenance firstBatch = engine.maintainKeywords(EmbeddingConfig.disabled());
+            assertEquals("Full 64-note batch must request immediate follow-up", 0L, firstBatch.nextDelayMillis());
+            assertEquals(6, firstBatch.status().keywords().pending());
+
+            LocalSearchEngine.KeywordMaintenance secondBatch = engine.maintainKeywords(EmbeddingConfig.disabled());
+            assertEquals("Drained keyword queue must go idle", -1L, secondBatch.nextDelayMillis());
+            assertEquals(0, secondBatch.status().keywords().pending());
+            assertEquals(70, secondBatch.status().keywords().delta());
+
+            engine.configure(failingConfig);
+            sync(db, 100, "vector retry note", true);
+            LocalSearchEngine.VectorMaintenance attempt1 = engine.maintainVectors(failingConfig);
+            assertTrue(attempt1.changed());
+            assertTrue("First failure must schedule retry delay", attempt1.nextDelayMillis() > 0L);
+
+            try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + db);
+                 PreparedStatement p = c.prepareStatement("UPDATE search_pending SET attempts=3, retry_at=0 WHERE family='vector'")) {
+                p.executeUpdate();
+            }
+            LocalSearchEngine.VectorMaintenance exhausted = engine.maintainVectors(failingConfig);
+            assertFalse(exhausted.changed());
+            assertEquals("Exhausted vector failures must go idle until manual retry", -1L, exhausted.nextDelayMillis());
+        }
+    }
 }

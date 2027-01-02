@@ -31,21 +31,28 @@ enum ApiServiceError: LocalizedError {
 class ApiService {
     private let settingsService: SettingsService
     private let cryptoService: CryptoService
-    private let injectedSession: URLSession?
-
-    private lazy var session: URLSession = {
-        if let injectedSession { return injectedSession }
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 30
-        // Trust all certificates for development (similar to Android)
-        return URLSession(configuration: config, delegate: TrustAllDelegate(), delegateQueue: nil)
-    }()
+    let session: URLSession
+    private let ownsSession: Bool
 
     init(settingsService: SettingsService, cryptoService: CryptoService, session: URLSession? = nil) {
         self.settingsService = settingsService
         self.cryptoService = cryptoService
-        self.injectedSession = session
+        if let session {
+            self.session = session
+            self.ownsSession = false
+        } else {
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = 30
+            config.timeoutIntervalForResource = 30
+            self.session = URLSession(configuration: config, delegate: SyncRedirectDelegate(), delegateQueue: nil)
+            self.ownsSession = true
+        }
+    }
+
+    deinit {
+        if ownsSession {
+            session.invalidateAndCancel()
+        }
     }
 
     struct PostResult {
@@ -190,18 +197,28 @@ class ApiService {
     }
 }
 
-/// URLSession delegate that trusts all certificates (for development)
-class TrustAllDelegate: NSObject, URLSessionDelegate {
+/// Blocks HTTPS/WSS-to-plaintext downgrade redirects while relying on system default TLS verification.
+final class SyncRedirectDelegate: NSObject, URLSessionTaskDelegate {
+    static func shouldAllowRedirect(from sourceURL: URL?, to targetURL: URL?) -> Bool {
+        let sourceScheme = sourceURL?.scheme?.lowercased()
+        let targetScheme = targetURL?.scheme?.lowercased()
+        let sourceIsSecure = sourceScheme == "https" || sourceScheme == "wss"
+        let targetIsSecure = targetScheme == "https" || targetScheme == "wss"
+        return !(sourceIsSecure && !targetIsSecure)
+    }
+
     func urlSession(
         _ session: URLSession,
-        didReceive challenge: URLAuthenticationChallenge,
-        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-           let serverTrust = challenge.protectionSpace.serverTrust {
-            completionHandler(.useCredential, URLCredential(trust: serverTrust))
+        let sourceURL = response.url ?? task.originalRequest?.url
+        if Self.shouldAllowRedirect(from: sourceURL, to: request.url) {
+            completionHandler(request)
         } else {
-            completionHandler(.performDefaultHandling, nil)
+            completionHandler(nil)
         }
     }
 }

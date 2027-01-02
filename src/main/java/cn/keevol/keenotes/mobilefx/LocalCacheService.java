@@ -55,6 +55,9 @@ public class LocalCacheService {
     // Data change listeners
     private final List<NoteChangeListener> changeListeners = new CopyOnWriteArrayList<>();
 
+    // Background listeners notified after SearchStore mutations commit
+    private final List<Runnable> searchDataListeners = new CopyOnWriteArrayList<>();
+
     /**
      * Listener interface for note data changes
      */
@@ -82,6 +85,23 @@ public class LocalCacheService {
      */
     public void removeChangeListener(NoteChangeListener listener) {
         changeListeners.remove(listener);
+    }
+
+    public void addSearchDataListener(Runnable listener) {
+        if (listener != null) searchDataListeners.add(listener);
+    }
+
+    public void removeSearchDataListener(Runnable listener) {
+        if (listener != null) searchDataListeners.remove(listener);
+    }
+
+    private void notifySearchDataChanged() {
+        for (Runnable listener : searchDataListeners) {
+            try {
+                listener.run();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     /**
@@ -408,6 +428,8 @@ public class LocalCacheService {
                 }
             }
         }
+
+        notifySearchDataChanged();
 
         if (notifyListeners) {
             // Update note count property
@@ -908,6 +930,8 @@ public class LocalCacheService {
                 try { connection.setAutoCommit(true); } catch (SQLException e) { throw new RuntimeException(e); }
             }
         }
+
+        notifySearchDataChanged();
 
         // Update note count property to 0
         refreshNoteCount();

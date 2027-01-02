@@ -37,7 +37,12 @@ jobs:
             --app-version 1.0.0 `
             --vendor "KEEVOL" `
             --icon "src/main/resources/icons/app-icon.ico" `
+            --java-options "-Xms64m" `
             --java-options "-Xmx512m" `
+            --java-options "-XX:G1PeriodicGCInterval=60000" `
+            --java-options "-XX:MinHeapFreeRatio=15" `
+            --java-options "-XX:MaxHeapFreeRatio=30" `
+            --java-options "-Dprism.maxvram=128m" `
             --win-shortcut `
             --win-menu `
             --win-menu-group "KEEVOL" `
@@ -56,7 +61,12 @@ jobs:
             --app-version 1.0.0 `
             --vendor "KEEVOL" `
             --icon "src/main/resources/icons/app-icon.ico" `
+            --java-options "-Xms64m" `
             --java-options "-Xmx512m" `
+            --java-options "-XX:G1PeriodicGCInterval=60000" `
+            --java-options "-XX:MinHeapFreeRatio=15" `
+            --java-options "-XX:MaxHeapFreeRatio=30" `
+            --java-options "-Dprism.maxvram=128m" `
             --win-shortcut `
             --win-menu `
             --win-menu-group "KEEVOL" `
@@ -107,7 +117,12 @@ jobs:
             --icon "src/main/resources/icons/keenotes.icns" \
             --mac-package-identifier "cn.keevol.keenotes" \
             --mac-package-name "KeeNotes" \
+            --java-options "-Xms64m" \
             --java-options "-Xmx512m" \
+            --java-options "-XX:G1PeriodicGCInterval=60000" \
+            --java-options "-XX:MinHeapFreeRatio=15" \
+            --java-options "-XX:MaxHeapFreeRatio=30" \
+            --java-options "-Dprism.maxvram=128m" \
             --java-options "-Xdock:name=KeeNotes" \
             --dest dist
           mv dist/KeeNotes-1.0.0.dmg dist/KeeNotes-${{ matrix.name-suffix }}-1.0.0.dmg
@@ -143,7 +158,12 @@ jobs:
             --icon "src/main/resources/icons/keenotes.icns" \
             --mac-package-identifier "cn.keevol.keenotes" \
             --mac-package-name "KeeNotes" \
+            --java-options "-Xms64m" \
             --java-options "-Xmx512m" \
+            --java-options "-XX:G1PeriodicGCInterval=60000" \
+            --java-options "-XX:MinHeapFreeRatio=15" \
+            --java-options "-XX:MaxHeapFreeRatio=30" \
+            --java-options "-Dprism.maxvram=128m" \
             --java-options "-Xdock:name=KeeNotes" \
             --dest dist
           mv dist/KeeNotes-1.0.0.pkg dist/KeeNotes-${{ matrix.name-suffix }}-1.0.0.pkg
@@ -187,7 +207,12 @@ jobs:
             --app-version 1.0.0 \
             --vendor "KEEVOL" \
             --icon "src/main/resources/icons/icon-512.png" \
+            --java-options "-Xms64m" \
             --java-options "-Xmx512m" \
+            --java-options "-XX:G1PeriodicGCInterval=60000" \
+            --java-options "-XX:MinHeapFreeRatio=15" \
+            --java-options "-XX:MaxHeapFreeRatio=30" \
+            --java-options "-Dprism.maxvram=128m" \
             --linux-shortcut \
             --dest dist
 
@@ -202,7 +227,12 @@ jobs:
             --app-version 1.0.0 \
             --vendor "KEEVOL" \
             --icon "src/main/resources/icons/icon-512.png" \
+            --java-options "-Xms64m" \
             --java-options "-Xmx512m" \
+            --java-options "-XX:G1PeriodicGCInterval=60000" \
+            --java-options "-XX:MinHeapFreeRatio=15" \
+            --java-options "-XX:MaxHeapFreeRatio=30" \
+            --java-options "-Dprism.maxvram=128m" \
             --linux-shortcut \
             --dest dist
 
