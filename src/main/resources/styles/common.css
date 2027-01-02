@@ -802,3 +802,13 @@
 .embedding-model-dialog .scroll-pane > .viewport {
     -fx-background-color: transparent;
 }
+
+/* Strip Modena's default two-pass-box dropshadow on hidden scrollbar arrows and tab close buttons
+   to avoid allocating dozens of unused EffectFilter / offscreen Metal textures. */
+.scroll-bar:horizontal > .decrement-button > .decrement-arrow,
+.scroll-bar:horizontal > .increment-button > .increment-arrow,
+.scroll-bar:vertical > .decrement-button > .decrement-arrow,
+.scroll-bar:vertical > .increment-button > .increment-arrow,
+.tab-pane > .tab-header-area > .headers-region > .tab > .tab-container > .tab-close-button {
+    -fx-effect: null;
+}

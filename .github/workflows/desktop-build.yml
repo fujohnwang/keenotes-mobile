@@ -42,7 +42,7 @@ jobs:
             --java-options "-XX:G1PeriodicGCInterval=60000" `
             --java-options "-XX:MinHeapFreeRatio=15" `
             --java-options "-XX:MaxHeapFreeRatio=30" `
-            --java-options "-Dprism.maxvram=128m" `
+            --java-options "-Dprism.maxvram=64m" `
             --win-shortcut `
             --win-menu `
             --win-menu-group "KEEVOL" `
@@ -66,7 +66,7 @@ jobs:
             --java-options "-XX:G1PeriodicGCInterval=60000" `
             --java-options "-XX:MinHeapFreeRatio=15" `
             --java-options "-XX:MaxHeapFreeRatio=30" `
-            --java-options "-Dprism.maxvram=128m" `
+            --java-options "-Dprism.maxvram=64m" `
             --win-shortcut `
             --win-menu `
             --win-menu-group "KEEVOL" `
@@ -122,7 +122,7 @@ jobs:
             --java-options "-XX:G1PeriodicGCInterval=60000" \
             --java-options "-XX:MinHeapFreeRatio=15" \
             --java-options "-XX:MaxHeapFreeRatio=30" \
-            --java-options "-Dprism.maxvram=128m" \
+            --java-options "-Dprism.maxvram=64m" \
             --java-options "-Xdock:name=KeeNotes" \
             --dest dist
           mv dist/KeeNotes-1.0.0.dmg dist/KeeNotes-${{ matrix.name-suffix }}-1.0.0.dmg
@@ -163,7 +163,7 @@ jobs:
             --java-options "-XX:G1PeriodicGCInterval=60000" \
             --java-options "-XX:MinHeapFreeRatio=15" \
             --java-options "-XX:MaxHeapFreeRatio=30" \
-            --java-options "-Dprism.maxvram=128m" \
+            --java-options "-Dprism.maxvram=64m" \
             --java-options "-Xdock:name=KeeNotes" \
             --dest dist
           mv dist/KeeNotes-1.0.0.pkg dist/KeeNotes-${{ matrix.name-suffix }}-1.0.0.pkg
@@ -212,7 +212,7 @@ jobs:
             --java-options "-XX:G1PeriodicGCInterval=60000" \
             --java-options "-XX:MinHeapFreeRatio=15" \
             --java-options "-XX:MaxHeapFreeRatio=30" \
-            --java-options "-Dprism.maxvram=128m" \
+            --java-options "-Dprism.maxvram=64m" \
             --linux-shortcut \
             --dest dist
 
@@ -232,7 +232,7 @@ jobs:
             --java-options "-XX:G1PeriodicGCInterval=60000" \
             --java-options "-XX:MinHeapFreeRatio=15" \
             --java-options "-XX:MaxHeapFreeRatio=30" \
-            --java-options "-Dprism.maxvram=128m" \
+            --java-options "-Dprism.maxvram=64m" \
             --linux-shortcut \
             --dest dist
 

@@ -1,0 +1,3 @@
+{
+  "whatsNew": "Enforce strict TLS certificate validation for sync connections and improve WebSocket reliability."
+}

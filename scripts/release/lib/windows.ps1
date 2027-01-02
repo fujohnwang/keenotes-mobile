@@ -81,7 +81,7 @@ $JPackageBase = @(
     "--java-options", "-XX:G1PeriodicGCInterval=60000",
     "--java-options", "-XX:MinHeapFreeRatio=15",
     "--java-options", "-XX:MaxHeapFreeRatio=30",
-    "--java-options", "-Dprism.maxvram=128m",
+    "--java-options", "-Dprism.maxvram=64m",
     "--win-shortcut",
     "--win-menu",
     "--win-menu-group", "Keevol",

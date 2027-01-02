@@ -99,7 +99,7 @@ EOF
     --java-options "-XX:G1PeriodicGCInterval=60000" \
     --java-options "-XX:MinHeapFreeRatio=15" \
     --java-options "-XX:MaxHeapFreeRatio=30" \
-    --java-options "-Dprism.maxvram=128m" \
+    --java-options "-Dprism.maxvram=64m" \
     --java-options "-Xdock:name=KeeNotes" \
     --java-options '-Dorg.sqlite.lib.path=$APPDIR/../Frameworks' \
     --dest "$DIST_DIR"
@@ -272,7 +272,7 @@ macos_build_unsigned_dmg() {
     --java-options "-XX:G1PeriodicGCInterval=60000" \
     --java-options "-XX:MinHeapFreeRatio=15" \
     --java-options "-XX:MaxHeapFreeRatio=30" \
-    --java-options "-Dprism.maxvram=128m" \
+    --java-options "-Dprism.maxvram=64m" \
     --java-options "-Xdock:name=KeeNotes" \
     --dest "$DIST_DIR"
 

@@ -45,6 +45,7 @@ public class NoteInputPanel extends VBox {
         
         // Note input area (auto-expanding)
         noteInput = new TextArea();
+        cn.keevol.keenotes.utils.javafx.JFX.disableScrollViewportCache(noteInput);
         noteInput.setPromptText("Write your note here...\nAll content will be encrypted before leaving your device.");
         noteInput.getStyleClass().add("unified-note-input");
         noteInput.setWrapText(true);

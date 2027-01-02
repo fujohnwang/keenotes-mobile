@@ -59,6 +59,7 @@ public class SettingsView extends BorderPane {
         currentView = generalView;
 
         ScrollPane scrollPane = new ScrollPane(contentArea);
+        cn.keevol.keenotes.utils.javafx.JFX.disableScrollViewportCache(scrollPane);
         scrollPane.setFitToWidth(true);
         scrollPane.getStyleClass().add("content-scroll");
         setCenter(scrollPane);

@@ -88,6 +88,7 @@ final class NoteSharePane extends VBox {
         previewWrapper.setStyle("-fx-background-color: transparent;");
 
         ScrollPane previewScroll = new ScrollPane(previewWrapper);
+        cn.keevol.keenotes.utils.javafx.JFX.disableScrollViewportCache(previewScroll);
         previewScroll.setFitToWidth(true);
         previewScroll.setPannable(true);
         previewScroll.setMinHeight(0);

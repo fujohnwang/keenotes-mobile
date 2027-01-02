@@ -145,6 +145,7 @@ public class NoteCardView extends StackPane {
 
         // Full content using TextArea (read-only, selectable)
         contentArea = new TextArea(noteData.content);
+        cn.keevol.keenotes.utils.javafx.JFX.disableScrollViewportCache(contentArea);
         contentArea.setEditable(false);
         contentArea.setWrapText(true);
         contentArea.setMaxWidth(Double.MAX_VALUE);

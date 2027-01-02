@@ -771,6 +771,40 @@ public class SearchFxTest {
         assertTrue(result.semanticIds().isEmpty());
     }
 
+    @Test public void scrollViewportsDoNotCacheAndModenaScrollbarShadowsCleared() throws Exception {
+        fx(() -> {
+            NoteCardView card = new NoteCardView(new LocalCacheService.NoteData(9001, "viewport cache check", "desktop", "2027-01-02 10:00:00", null));
+            NoteInputPanel input = new NoteInputPanel(text -> {});
+            ScrollPane scroll = new ScrollPane(new javafx.scene.layout.VBox(card, input));
+            cn.keevol.keenotes.utils.javafx.JFX.disableScrollViewportCache(scroll);
+            Scene scene = new Scene(scroll, 700, 500);
+            scene.getStylesheets().addAll(resource("common"), resource("dark"));
+            Stage stage = new Stage();
+            stage.setScene(scene);
+            try {
+                stage.show();
+                scroll.applyCss();
+                scroll.layout();
+                var viewports = scroll.lookupAll(".viewport");
+                assertTrue("Expected at least 3 scroll viewports (outer ScrollPane + card + input TextAreas)", viewports.size() >= 3);
+                for (Node viewport : viewports) {
+                    assertFalse("Viewport offscreen cache must be disabled: " + viewport, viewport.isCache());
+                }
+                var arrows = scroll.lookupAll(".increment-arrow");
+                assertFalse("Expected scrollbar arrows in scene", arrows.isEmpty());
+                for (Node arrow : arrows) {
+                    assertNull("Modena scrollbar arrow dropshadow must be cleared", arrow.getEffect());
+                }
+                for (Node arrow : scroll.lookupAll(".decrement-arrow")) {
+                    assertNull("Modena scrollbar decrement arrow dropshadow must be cleared", arrow.getEffect());
+                }
+            } finally {
+                stage.close();
+            }
+            return null;
+        });
+    }
+
     private static DialogPane editor() {
         return javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isShowing)
                 .map(window -> window.getScene().lookup("#embedding-model-editor")).filter(java.util.Objects::nonNull)

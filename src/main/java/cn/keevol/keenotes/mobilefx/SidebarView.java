@@ -151,6 +151,7 @@ public class SidebarView extends VBox {
         
         // Only navigation scrolls when space is tight; the update notice stays in view.
         ScrollPane navigationScroll = new ScrollPane(navigationGroup);
+        cn.keevol.keenotes.utils.javafx.JFX.disableScrollViewportCache(navigationScroll);
         navigationScroll.getStyleClass().add("sidebar-navigation-scroll");
         navigationScroll.setFitToWidth(true);
         navigationScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);

@@ -43,6 +43,8 @@ final class EmbeddingModelDialog extends Dialog<Void> {
             key.setText(existing.config().apiKey()); documentPrefix.setText(existing.config().documentPrefix()); queryPrefix.setText(existing.config().queryPrefix());
         }
         documentPrefix.setPrefRowCount(2); queryPrefix.setPrefRowCount(2);
+        cn.keevol.keenotes.utils.javafx.JFX.disableScrollViewportCache(documentPrefix);
+        cn.keevol.keenotes.utils.javafx.JFX.disableScrollViewportCache(queryPrefix);
         VBox advancedFields = new VBox(12, field("Document prefix", documentPrefix), field("Query prefix", queryPrefix),
                 SearchSettingsPane.hint("Optional prefixes required by some embedding models."));
         advancedFields.setPadding(new Insets(12));
@@ -53,6 +55,7 @@ final class EmbeddingModelDialog extends Dialog<Void> {
                 test, feedback);
         form.setPadding(new Insets(4, 4, 8, 4));
         ScrollPane scroll = new ScrollPane(form); scroll.setFitToWidth(true); scroll.getStyleClass().add("content-scroll");
+        cn.keevol.keenotes.utils.javafx.JFX.disableScrollViewportCache(scroll);
         scroll.setMaxHeight(620); getDialogPane().setContent(scroll);
         ButtonType saveType = new ButtonType(existing == null ? "Add model" : "Save changes", ButtonBar.ButtonData.OK_DONE);
         getDialogPane().getButtonTypes().addAll(ButtonType.CANCEL, saveType);

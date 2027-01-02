@@ -392,6 +392,8 @@
 - `LocalSearchService` 移除 1s/2s 死循环 SQLite 轮询，改为由 `LocalCacheService` 提交写入/清空及配置/重建/重试/设置页打开事件驱动唤醒，有待重试任务按 `retry_at` 精确调度，空闲期降为 0 SQL/秒；合并单次维护中的重复 `epoch` 查询。代价是绕过 `LocalCacheService` 直接外部改库不会自动被定时发现。
 - 新增 `JiebaRuntime` 用 parent-last 子 `ClassLoader` 隔离 `com.huaban.analysis.jieba.*`，空闲 60s 后释放强引用使 ~100 MB 词典可被 GC 回收（不改分词结果、兼容现有 Lucene 索引、无需 `--add-opens`）。代价是空闲超过 60s 后首次关键词分词/搜索在后台多 ~200–300 ms 词典重载时间，SQL 精确命中不受影响。
 - 验证：JDK 25 下 `mvn -o test`（40 项非 opt-in 用例全过，含 `JiebaRuntimeTest` 弱引用验证 ClassLoader 完整 GC 回收与 `LocalSearchEngineTest` 22 项）及 `SearchFxTest`（13/13）全部通过；未提交 Git。
+- 第二轮复测（新包 `phys_footprint` 降至 645–664 MB，`Untagged` 590→171 MB，Jieba `DictSegment=0`，空闲 SQL=0）发现剩余 278 MB 图形显存（145 MB `IOAccelerator` + 133 MB `unmapped graphics`）中，50+ 张 1.7–5.8 MB 离屏 `MTLRTTexture` 来自 `ScrollPaneSkin` 硬编码的 `.viewport` `setCache(true)`（含 `NoteCardView` 不滚动的 `TextArea`），另有 58 个 `DropShadow` 来自 `modena.css` 滚动条箭头和 Tab 关闭按钮。
+- 新增 `JFX.disableScrollViewportCache()` 在 `skinProperty()` 同步关掉 6 处 `ScrollPane`/`TextArea` 内部 `.viewport` 离屏缓存，在 `common.css` 清除 `modena.css` 默认阴影，并将打包参数 `-Dprism.maxvram` 从 `128m` 收紧到 `64m`；按用户确认保留切页 `0.88→1.0` 淡入动画（该 27.6 MB 临时纹理动画后即被回收）。`SearchFxTest` 新增回归用例，14/14 通过；未提交 Git。
 
 ## 三端同步客户端 TLS 证书校验安全修复（2027-01-02）
 
@@ -402,3 +404,4 @@
   - Android：`ApiService.kt` 与 `WebSocketService.kt` 移除空 `X509TrustManager` 与恒真 `hostnameVerifier`，启用 `followSslRedirects(false)`，并为 REST 响应补全 `.use` 资源关闭（按 `keenotes-android/AGENTS.md` 未在本地跑 Gradle，仅静态核查）。
   - iOS：`ApiService.swift` 删除 `TrustAllDelegate` 并在 `deinit` 释放自建 `URLSession`；`WebSocketService.swift` 移除 `didReceive challenge` 覆写、补全 `didCompleteWithError` 避免 TLS 握手失败卡在 `.connecting`、修复 `wss://`/大写 `HTTPS://` 误降级为 `ws://`；两端通过 `SyncRedirectDelegate` 阻断 HTTPS/WSS 降级重定向；在 `ProvisioningBoundaryTests.swift` 增补 TLS/重定向用例。
 - 验证：Desktop `mvn -o test` 全量 45 项非 opt-in 用例全过（含 `SyncTlsSecurityTest` 5/5）；iOS 本机无可用模拟器（未下载），通过 `xcodebuild -destination generic/platform=iOS CODE_SIGNING_ALLOWED=NO build-for-testing` 编译通过主工程及测试 target，运行时 TLS 测试待有模拟器或真机时执行 `validate-iap.sh` 验收；未提交 Git。
+- iOS App Store 发布（`1.9.5` Build `1`）：使用 `asc` CLI 完成 archive/export/upload/stage/submit（Version ID `1cf213cd-fd13-49f1-afb5-18ca2c06dccd`，Build ID `f4f91c93-ae81-4ccc-b27a-40302be7c53b`，Submission ID `f255c8d3-7643-4f98-8693-99b958597de6`）；期间补填了 `usesNonExemptEncryption=false` 及 Apple 新增年龄分级字段 `datingAndRelationships=false`、`sharedLocation=false`。备忘：本机 Homebrew GNU `rsync` 排在 `/usr/bin` 前会导致 `xcodebuild -exportArchive` 报 `Copy failed`（`--extended-attributes: unknown option`），导出时需将 `/usr/bin` 置于 `PATH` 最前。
